@@ -1,0 +1,20 @@
+{
+    "name": "hxchart-haxeui",
+    "url": "https://github.com/TaarSirion/hxchart-haxeui",
+    "license": "MIT",
+    "tags": [
+        "hxchart",
+        "chart",
+        "haxeui"
+    ],
+    "description": "A library based on haxeui for creating Charts.",
+    "version": "0.0.2",
+    "releasenote": "Initial release",
+    "contributors": [
+        "TaarSirion"
+    ],
+    "dependencies": {
+        "hxchart-core": "",
+        "haxeui-core": ""
+    }
+}
