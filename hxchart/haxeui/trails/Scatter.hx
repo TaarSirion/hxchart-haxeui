@@ -1,5 +1,7 @@
 package hxchart.haxeui.trails;
 
+import hxchart.core.events.EventLayer.EventObject;
+import haxe.ui.util.Timer;
 import hxchart.core.coordinates.CoordinateSystem;
 import haxe.ui.events.MouseEvent;
 import hxchart.haxeui.utils.ConvertCoords;
@@ -44,35 +46,61 @@ class Scatter {
 
 	public var parent:Absolute;
 	public var eventHandler:EventHandler;
-	public var hoverLayer:Absolute;
-	public var clickLayer:Canvas;
+	public var eventLayer:Absolute;
 
-	public function new(chartInfo:TrailInfo, axes:Axis, parent:Absolute, id:String, axisID:String, eventHandler:EventHandler, coordSystem:CoordinateSystem) {
+	public var hoverTimer:Timer;
+	public var hoverElement:Point;
+	public var hoverBox:Box;
+	public var onHoverBox:Bool = false;
+	public final hoverDelay:Int = 500;
+
+	var eventCanvas:Canvas;
+
+	var trailIndex:Int;
+
+	public function new(chartInfo:TrailInfo, axes:Axis, parent:Absolute, id:String, axisID:String, eventHandler:EventHandler, coordSystem:CoordinateSystem,
+			trailIndex:Int) {
 		scatterCalc = new ScatterCalc(chartInfo, axes.axisCalc, coordSystem);
 		scatterCalc.validateChart();
-
+		this.trailIndex = trailIndex;
 		this.parent = parent;
 		this.eventHandler = eventHandler;
-		hoverLayer = new Absolute();
-		hoverLayer.id = id + "_hover";
-		hoverLayer.percentHeight = 100;
-		hoverLayer.percentWidth = 100;
-		var hoverCanvas = new Canvas();
-		hoverCanvas.percentWidth = 100;
-		hoverCanvas.percentHeight = 100;
-		hoverLayer.addComponent(hoverCanvas);
-		hoverLayer.styleSheet = new StyleSheet();
-		hoverLayer.styleSheet.addRule(new RuleElement(".default-hover-box", [
+
+		eventLayer = new Absolute();
+		eventLayer.id = id + "_hover";
+		eventLayer.percentHeight = 100;
+		eventLayer.percentWidth = 100;
+		eventCanvas = new Canvas();
+		eventCanvas.percentHeight = 100;
+		eventCanvas.percentWidth = 100;
+		eventLayer.addComponent(eventCanvas);
+
+		hoverBox = new Box();
+		hoverBox.percentHeight = 20;
+		hoverBox.percentWidth = 10;
+		hoverBox.hidden = true;
+		hoverBox.addClass("default-hover-box");
+		hoverBox.onMouseOut = function(e) {
+			hoverBox.hidden = true;
+			onHoverBox = false;
+			stopTimer();
+		};
+		hoverBox.onMouseOver = function(e) {
+			stopTimer();
+			hoverBox.hidden = false;
+			onHoverBox = true;
+		}
+		eventLayer.addComponent(hoverBox);
+
+		eventLayer.styleSheet = new StyleSheet();
+		eventLayer.styleSheet.addRule(new RuleElement(".default-hover-box", [
 			new Directive("border-size", VDimension(PX(1))),
 			new Directive("border-color", VColor(0x000000)),
 			new Directive("border-style", VString("solid")),
 			new Directive("background-color", VColor(0xf5f5f5)),
 			new Directive("padding", VDimension(PX(10)))
 		]));
-		clickLayer = new Canvas();
-		clickLayer.id = id + "_click";
-		clickLayer.percentHeight = 100;
-		clickLayer.percentWidth = 100;
+
 		dataCanvas = new Canvas();
 		dataCanvas.id = id;
 		dataCanvas.percentHeight = 100;
@@ -104,129 +132,171 @@ class Scatter {
 		}
 		var canvasComponent = parent.findComponent(id + "_hover");
 		if (canvasComponent != null) {
-			hoverLayer = canvasComponent;
-		}
-		var canvasComponent = parent.findComponent(id + "_click");
-		if (canvasComponent != null) {
-			clickLayer = canvasComponent;
+			eventLayer = canvasComponent;
 		}
 		render(chartInfo.style);
 	}
 
-	public function render(style:TrailStyle) {
-		// Hover event handling
-		eventHandler.hoverHandlers.push(function(e) {
-			if (e is MouseEvent) {
-				var event:MouseEvent = e;
-				// hoverLayer.componentGraphics.clear();
-				// if (chartInfo.events != null && chartInfo.events.onHover != null) {
-				// 	for (group in dataByGroup) {
-				// 		for (dataPoint in group) {
-				// 			if (!dataPoint.allowed) {
-				// 				continue;
-				// 			}
-				// 			if (inPointRadius(new Point(e.localX, e.localY), new Point(dataPoint.coord.x + parent.left, dataPoint.coord.y + parent.top),
-				// 				dataPoint.size + dataPoint.borderThickness)) {
-				// 				var selectInfo = chartInfo.events.onHover({
-				// 					coords: [dataPoint.coord],
-				// 					border: {
-				// 						thickness: dataPoint.borderThickness,
-				// 						color: dataPoint.borderColor,
-				// 						alpha: dataPoint.borderAlpha
-				// 					},
-				// 					alpha: dataPoint.alpha,
-				// 					color: dataPoint.color,
-				// 					size: dataPoint.size
-				// 				});
-				// 				hoverLayer.componentGraphics.strokeStyle(selectInfo.border.color, selectInfo.border.thickness, selectInfo.border.alpha);
-				// 				hoverLayer.componentGraphics.fillStyle(selectInfo.color, selectInfo.alpha);
-				// 				hoverLayer.componentGraphics.circle(selectInfo.coords[0].x, selectInfo.coords[0].y, selectInfo.size);
-				// 			}
-				// 		}
-				// 	}
-				// 	return;
-				// }
-				for (i in 1...hoverLayer.numComponents) {
-					hoverLayer.removeComponentAt(i);
-				}
-				for (group in scatterCalc.dataByGroup) {
-					for (dataPoint in group) {
-						if (!dataPoint.allowed) {
-							continue;
-						}
-						if (inPointRadius(new Point(event.localX, event.localY), new Point(dataPoint.coord.x + parent.left, dataPoint.coord.y + parent.top),
-							dataPoint.size + dataPoint.borderThickness)) {
-							var abs:Box = new Box();
-							abs.percentWidth = 10;
-							abs.percentHeight = 20;
-							abs.left = dataPoint.coord.x;
-							abs.top = 0;
-							abs.addClass("default-hover-box");
-							abs.onMouseOver = function(e) {}
-							hoverLayer.addComponent(abs);
-							var canvas:Canvas = cast(hoverLayer.childComponents[0], Canvas);
-							canvas.componentGraphics.fillStyle(Color.fromString("#ffffff"), 0.5);
-							canvas.componentGraphics.strokeStyle(0x000000, 1, 1);
-							canvas.componentGraphics.rectangle(dataPoint.coord.x, dataPoint.coord.y, 10, 20);
-							canvas.componentGraphics.circle(dataPoint.coord.x, dataPoint.coord.y, dataPoint.size);
-						}
-					}
-				}
-			}
-		});
-		// Click event handling
-		eventHandler.clickHandlers.push(function(e) {
-			if (e is MouseEvent) {
-				var event:MouseEvent = e;
-				clickLayer.componentGraphics.clear();
-				if (chartInfo.events != null && chartInfo.events.onClick != null) {
-					for (group in scatterCalc.dataByGroup) {
-						for (dataPoint in group) {
-							if (!dataPoint.allowed) {
-								continue;
-							}
-							if (inPointRadius(new Point(event.localX, event.localY), new Point(dataPoint.coord.x, dataPoint.coord.y),
-								dataPoint.size + dataPoint.borderThickness)) {
-								var selectInfo = chartInfo.events.onHover({
-									coords: [dataPoint.coord],
-									border: {
-										thickness: dataPoint.borderThickness,
-										color: dataPoint.borderColor,
-										alpha: dataPoint.borderAlpha
-									},
-									alpha: dataPoint.alpha,
-									color: dataPoint.color,
-									size: dataPoint.size
-								});
-								// hoverLayer.componentGraphics.strokeStyle(selectInfo.border.color, selectInfo.border.thickness, selectInfo.border.alpha);
-								// hoverLayer.componentGraphics.fillStyle(selectInfo.color, selectInfo.alpha);
-								// hoverLayer.componentGraphics.circle(selectInfo.coords[0].x, selectInfo.coords[0].y, selectInfo.size);
-							}
-						}
-					}
-					return;
-				}
-				for (group in scatterCalc.dataByGroup) {
-					for (dataPoint in group) {
-						if (!dataPoint.allowed) {
-							continue;
-						}
-						if (inPointRadius(new Point(event.localX, event.localY), new Point(dataPoint.coord.x, dataPoint.coord.y),
-							dataPoint.size + dataPoint.borderThickness)) {
-							// hoverLayer.componentGraphics.fillStyle(Color.fromString("#ffffff"), 0.5);
-							// hoverLayer.componentGraphics.circle(dataPoint.coord.x, dataPoint.coord.y, dataPoint.size);
-						}
-					}
-				}
-			}
-		});
+	function stopTimer() {
+		if (hoverTimer == null) {
+			return;
+		}
+		hoverTimer.stop();
+		hoverTimer = null;
+	}
 
-		dataCanvas.componentGraphics.clear();
+	function startTimer() {
+		hoverTimer = new Timer(hoverDelay, hideHoverBox);
+	}
+
+	function inHoverBox(eventPoint:Point, hoverBox:Box) {
+		return eventPoint.x >= hoverBox.left
+			&& eventPoint.x <= (hoverBox.left + hoverBox.width)
+			&& eventPoint.y >= hoverBox.top
+			&& eventPoint.y <= (hoverBox.top + hoverBox.height);
+	}
+
+	function hideHoverBox() {
+		hoverBox.hidden = true;
+	}
+
+	function onHover(e:Any, coordSystem:HaxeUICoords) {
+		if (e is MouseEvent) {
+			if (hoverElement != null) {
+				eventCanvas.componentGraphics.clear();
+			}
+
+			hoverElement = null;
+			if (onHoverBox) {
+				stopTimer();
+				return;
+			}
+			var event:MouseEvent = e;
+			var eventPoint = new Point(event.localX, event.localY);
+
+			hoverBox.hidden = true;
+
+			for (group in scatterCalc.dataByGroup) {
+				for (dataPoint in group) {
+					if (!dataPoint.allowed) {
+						continue;
+					}
+					var coord = ConvertCoords.convertFromCore(scatterCalc.coordSystem, coordSystem, dataPoint.coord);
+					if (inPointRadius(eventPoint, new Point(coord.x + parent.left, coord.y + parent.top), dataPoint.size + dataPoint.borderThickness)) {
+						hoverElement = coord;
+						stopTimer();
+						var selectInfo:EventObject = {
+							coords: [dataPoint.coord],
+							border: {
+								thickness: dataPoint.borderThickness,
+								color: dataPoint.borderColor,
+								alpha: dataPoint.borderAlpha
+							},
+							alpha: 0.5,
+							color: dataPoint.color,
+							size: dataPoint.size
+						};
+
+						if (chartInfo.events != null && chartInfo.events.onHover != null) {
+							selectInfo = chartInfo.events.onHover(selectInfo);
+						}
+						eventCanvas.componentGraphics.strokeStyle(selectInfo.border.color, selectInfo.border.thickness, selectInfo.border.alpha);
+						eventCanvas.componentGraphics.fillStyle(selectInfo.color, selectInfo.alpha);
+						eventCanvas.componentGraphics.circle(coord.x, coord.y, selectInfo.size);
+
+						hoverBox.left = coord.x + 4;
+						hoverBox.top = coord.y + 4;
+						hoverBox.hidden = false;
+						if ((hoverBox.left + hoverBox.width) >= (parent.left + parent.width)) {
+							hoverBox.left = parent.left + parent.width - (hoverBox.width + 10);
+						}
+						if (hoverBox.left <= parent.left) {
+							hoverBox.left = parent.left + 10;
+						}
+						if (hoverBox.top <= parent.top) {
+							hoverBox.top = parent.top + 10;
+						}
+						if ((hoverBox.top + hoverBox.height) >= (parent.top + parent.height)) {
+							hoverBox.top = parent.top + parent.height - (hoverBox.height + 10);
+						}
+
+						return;
+					}
+				}
+			}
+			if (hoverElement == null) {
+				stopTimer();
+				startTimer();
+			}
+		}
+	}
+
+	public function render(style:TrailStyle) {
 		var coordSystem = {
 			zero: new Point(0, 0),
 			width: parent.width,
 			height: parent.height
 		}
+
+		trace(eventHandler.hoverHandlers.length);
+		if (eventHandler.hoverHandlers.length < (trailIndex + 1)) {
+			// Hover event handling
+			eventHandler.hoverHandlers.push(function(e) {
+				onHover(e, coordSystem);
+			});
+		} else {
+			eventHandler.hoverHandlers[trailIndex] = function(e) {
+				onHover(e, coordSystem);
+			};
+		}
+		// Click event handling
+		// eventHandler.clickHandlers.push(function(e) {
+		// 	if (e is MouseEvent) {
+		// 		var event:MouseEvent = e;
+		// 		// clickLayer.componentGraphics.clear();
+		// 		if (chartInfo.events != null && chartInfo.events.onClick != null) {
+		// 			for (group in scatterCalc.dataByGroup) {
+		// 				for (dataPoint in group) {
+		// 					if (!dataPoint.allowed) {
+		// 						continue;
+		// 					}
+		// 					if (inPointRadius(new Point(event.localX, event.localY), new Point(dataPoint.coord.x, dataPoint.coord.y),
+		// 						dataPoint.size + dataPoint.borderThickness)) {
+		// 						var selectInfo = chartInfo.events.onHover({
+		// 							coords: [dataPoint.coord],
+		// 							border: {
+		// 								thickness: dataPoint.borderThickness,
+		// 								color: dataPoint.borderColor,
+		// 								alpha: dataPoint.borderAlpha
+		// 							},
+		// 							alpha: dataPoint.alpha,
+		// 							color: dataPoint.color,
+		// 							size: dataPoint.size
+		// 						});
+		// 						// hoverLayer.componentGraphics.strokeStyle(selectInfo.border.color, selectInfo.border.thickness, selectInfo.border.alpha);
+		// 						// hoverLayer.componentGraphics.fillStyle(selectInfo.color, selectInfo.alpha);
+		// 						// hoverLayer.componentGraphics.circle(selectInfo.coords[0].x, selectInfo.coords[0].y, selectInfo.size);
+		// 					}
+		// 				}
+		// 			}
+		// 			return;
+		// 		}
+		// 		for (group in scatterCalc.dataByGroup) {
+		// 			for (dataPoint in group) {
+		// 				if (!dataPoint.allowed) {
+		// 					continue;
+		// 				}
+		// 				if (inPointRadius(new Point(event.localX, event.localY), new Point(dataPoint.coord.x, dataPoint.coord.y),
+		// 					dataPoint.size + dataPoint.borderThickness)) {
+		// 					// hoverLayer.componentGraphics.fillStyle(Color.fromString("#ffffff"), 0.5);
+		// 					// hoverLayer.componentGraphics.circle(dataPoint.coord.x, dataPoint.coord.y, dataPoint.size);
+		// 				}
+		// 			}
+		// 		}
+		// 	}
+		// });
+
+		dataCanvas.componentGraphics.clear();
 		if (chartInfo.type == line) {
 			dataCanvas.componentGraphics.clear();
 			for (group in scatterCalc.dataByGroup) {
@@ -275,8 +345,8 @@ class Scatter {
 		var canvasComponent = parent.findComponent(id);
 		if (canvasComponent == null) {
 			parent.addComponent(dataCanvas);
-			parent.addComponent(hoverLayer);
-			parent.addComponent(clickLayer);
+			parent.addComponent(eventLayer);
+			// parent.addComponent(clickLayer);
 		}
 	}
 

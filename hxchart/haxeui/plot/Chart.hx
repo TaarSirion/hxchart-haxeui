@@ -236,11 +236,16 @@ class Builder extends CompositeBuilder {
 				handler(e);
 			}
 		});
-		_chart.registerEvent(MouseEvent.CLICK, function(e) {
-			for (handler in eventHandler.clickHandlers) {
-				handler(e);
-			}
-		});
+		// _chart.registerEvent(MouseEvent.CLICK, function(e) {
+		// 	for (handler in eventHandler.clickHandlers) {
+		// 		handler(e);
+		// 	}
+		// });
+	}
+
+	override function destroy() {
+		_chart.unregisterEvents(MouseEvent.MOUSE_MOVE);
+		super.destroy();
 	}
 
 	override function validateComponentData() {
@@ -309,7 +314,8 @@ class Builder extends CompositeBuilder {
 
 					var scatter = null;
 					if (_chart.trails.length < (i + 1)) {
-						scatter = new Scatter(chartInfo, _chart.axes.get(axisID), _chart.chartBody, chartID, axisID, eventHandler, _chart.coreCoordinateSystem);
+						scatter = new Scatter(chartInfo, _chart.axes.get(axisID), _chart.chartBody, chartID, axisID, eventHandler,
+							_chart.coreCoordinateSystem, i);
 						_chart.trails.push(scatter);
 					} else {
 						scatter = _chart.trails[i];
@@ -355,7 +361,8 @@ class Builder extends CompositeBuilder {
 					}
 					var scatter = null;
 					if (_chart.trails.length < (i + 1)) {
-						scatter = new Scatter(chartInfo, _chart.axes.get(axisID), _chart.chartBody, chartID, axisID, eventHandler, _chart.coreCoordinateSystem);
+						scatter = new Scatter(chartInfo, _chart.axes.get(axisID), _chart.chartBody, chartID, axisID, eventHandler,
+							_chart.coreCoordinateSystem, i);
 						_chart.trails.push(scatter);
 					} else {
 						scatter = _chart.trails[i];
