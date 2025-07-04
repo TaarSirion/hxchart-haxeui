@@ -204,10 +204,8 @@ class Scatter {
 
 						if (chartInfo.events != null && chartInfo.events.onHover != null) {
 							customEventInfo = chartInfo.events.onHover({
-								coords: [
-									dataPoint.coord,
-									new hxchart.core.utils.Point(dataPoint.values.x, dataPoint.values.y)
-								],
+								coords: [dataPoint.coord],
+								values: [dataPoint.values.x, dataPoint.values.y],
 								border: {
 									thickness: dataPoint.borderThickness,
 									color: dataPoint.borderColor,
@@ -220,10 +218,9 @@ class Scatter {
 							});
 						} else {
 							customEventInfo = {
-								coords: [
-									dataPoint.coord,
-									new hxchart.core.utils.Point(dataPoint.values.x, dataPoint.values.y)
-								],
+								coords: [dataPoint.coord],
+
+								values: [dataPoint.values.x, dataPoint.values.y],
 								border: {
 									thickness: dataPoint.borderThickness,
 									color: dataPoint.borderColor,
