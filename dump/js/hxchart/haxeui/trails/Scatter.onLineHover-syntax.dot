@@ -1,0 +1,9 @@
+digraph graphname {
+n47586 [shape=box,label="(47586)"];
+n47585 [shape=box,label="<function-end>
+(47585)"];
+n47584 [shape=box,label="<function-begin>
+(47584)\nvar coord1 = j - 1\nvar coord1 = hxchart.haxeui.utils.ConvertCoords.convertFromCore(this.scatterCalc.coordSystem, coordSystem, group[coord1].coord)\nvar coord2 = hxchart.haxeui.utils.ConvertCoords.convertFromCore(this.scatterCalc.coordSystem, coordSystem, group[j].coord)\nhaxe.Log.trace(coord1, {fileName : \"hxchart/haxeui/trails/Scatter.hx\", lineNumber : 282, className : \"hxchart.haxeui.trails.Scatter\", methodName : \"onLineHover\", customParams : [coord2, eventPoint]})\nvar dxc = eventPoint.x - coord1.x\nvar dyc = eventPoint.y - coord1.y\nvar dxl = coord2.x - coord1.x\nvar dyl = coord2.y - coord1.y\nvar cross = dxc * dyl\nvar cross = dyc * dxl\nvar cross = cross - cross\nvar tmp = Math.abs(cross)\nvar tmp = tmp >= 0.1"];
+n1 [shape=box,label="<root>
+(1)"];
+}
