@@ -1,5 +1,8 @@
 package hxchart.haxeui.trails;
 
+import hxchart.core.utils.Utils;
+import hxchart.core.coordinates.TrailCalcs;
+import hxchart.core.trails.Scatter.ScatterDataPoint;
 import hxchart.core.events.EventLayer.EventObject;
 import haxe.ui.containers.VBox;
 import haxe.ui.components.Label;
@@ -26,7 +29,10 @@ import hxchart.core.optimization.OptimizationType;
 
 typedef EventPointIndex = {
 	groupIndex:Int,
-	elementIndex:Int
+	elementIndex:Int,
+	values:{
+		x:Any, y:Any
+	}
 }
 
 class Scatter {
@@ -177,9 +183,8 @@ class Scatter {
 	}
 
 	function defaultHoverRender() {
-		var dataPoint = scatterCalc.dataByGroup[hoverElement.groupIndex][hoverElement.elementIndex];
-		defaultHoverInfoX.text = "X: " + Std.string(dataPoint.values.x);
-		defaultHoverInfoY.text = "Y: " + Std.string(dataPoint.values.y);
+		defaultHoverInfoX.text = "X: " + Std.string(hoverElement.values.x);
+		defaultHoverInfoY.text = "Y: " + Std.string(hoverElement.values.y);
 		defaultHoverInfoGroup.text = "Group: " + hoverElement.groupIndex;
 		return defaultHoverInfoContainer;
 	}
@@ -196,7 +201,6 @@ class Scatter {
 			hoverBox.hidden = true;
 
 			if (chartInfo.type == line) {
-				trace("CHECKING HOVER HERE");
 				onLineHover(eventPoint, coordSystem);
 				return;
 			}
@@ -209,7 +213,8 @@ class Scatter {
 					if (inPointRadius(eventPoint, new Point(coord.x + parent.left, coord.y + parent.top), dataPoint.size + dataPoint.borderThickness)) {
 						hoverElement = {
 							groupIndex: i,
-							elementIndex: j
+							elementIndex: j,
+							values: dataPoint.values
 						};
 						stopTimer();
 
@@ -230,7 +235,6 @@ class Scatter {
 						} else {
 							customEventInfo = {
 								coords: [dataPoint.coord],
-
 								values: [dataPoint.values.x, dataPoint.values.y],
 								border: {
 									thickness: dataPoint.borderThickness,
@@ -289,6 +293,10 @@ class Scatter {
 		}
 	}
 
+	function coordsToValue(coord:Float, lowValue:Float, lowCoord:Float, highValue:Float, highCoord:Float) {
+		return Utils.floatToStringPrecision(TrailCalcs.transformValueBetweenTicks(lowValue, highValue, coord, lowCoord, highCoord), 2);
+	}
+
 	function onLineHover(eventPoint:Point, coordSystem:HaxeUICoords) {
 		for (i => group in scatterCalc.dataByGroup) {
 			for (j in 1...group.length) {
@@ -303,15 +311,20 @@ class Scatter {
 				if (Math.abs(eventPoint.y - y) >= 5 || isOutBounds(eventPoint, coord1, coord2)) {
 					continue;
 				}
-
+				var x = coordsToValue(eventPoint.x, group[j - 1].values.x, coord1.x, group[j].values.x, coord2.x);
+				var y = coordsToValue(eventPoint.y, group[j - 1].values.y, coord1.y, group[j].values.y, coord2.y);
 				hoverElement = {
 					groupIndex: i,
-					elementIndex: j
-				};
+					values: {
+						x: x,
+						y: y
+					},
+					elementIndex: 0
+				}
 
 				customEventInfo = {
 					coords: [new hxchart.core.utils.Point(eventPoint.x, eventPoint.y)],
-					values: [eventPoint.x, eventPoint.y],
+					values: [x, y],
 					border: {
 						thickness: group[j].borderThickness,
 						color: group[j].borderColor,
