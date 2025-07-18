@@ -202,6 +202,9 @@ class Scatter {
 
 			if (chartInfo.type == line) {
 				onLineHover(eventPoint, coordSystem);
+				if (hoverElement == null) {
+					renderPoints(chartInfo.style);
+				}
 				return;
 			}
 			for (i => group in scatterCalc.dataByGroup) {
@@ -306,13 +309,14 @@ class Scatter {
 				var dyl = coord2.y - coord1.y;
 				var a = dyl / dxl;
 				var b = coord1.y - a * coord1.x;
-				var y = a * eventPoint.x + b;
+				var trueY = a * eventPoint.x + b;
 
-				if (Math.abs(eventPoint.y - y) >= 5 || isOutBounds(eventPoint, coord1, coord2)) {
+				if (Math.abs(eventPoint.y - trueY) >= 5 || isOutBounds(eventPoint, coord1, coord2)) {
 					continue;
 				}
+
 				var x = coordsToValue(eventPoint.x, group[j - 1].values.x, coord1.x, group[j].values.x, coord2.x);
-				var y = coordsToValue(eventPoint.y, group[j - 1].values.y, coord1.y, group[j].values.y, coord2.y);
+				var y = coordsToValue(trueY, group[j - 1].values.y, coord1.y, group[j].values.y, coord2.y);
 				hoverElement = {
 					groupIndex: i,
 					values: {
@@ -323,7 +327,7 @@ class Scatter {
 				}
 
 				customEventInfo = {
-					coords: [new hxchart.core.utils.Point(eventPoint.x, eventPoint.y)],
+					coords: [new hxchart.core.utils.Point(eventPoint.x, trueY)],
 					values: [x, y],
 					border: {
 						thickness: group[j].borderThickness,
@@ -335,6 +339,7 @@ class Scatter {
 					size: group[j].size,
 					render: defaultHoverRender
 				};
+				renderPoints(chartInfo.style);
 				hoverBox.left = eventPoint.x + 4;
 				hoverBox.top = eventPoint.y + 4;
 				hoverBox.hidden = false;
@@ -397,8 +402,7 @@ class Scatter {
 		};
 		dataCanvas.componentGraphics.clear();
 		if (chartInfo.type == line) {
-			dataCanvas.componentGraphics.clear();
-			for (group in scatterCalc.dataByGroup) {
+			for (j => group in scatterCalc.dataByGroup) {
 				var start = ConvertCoords.convertFromCore(scatterCalc.coordSystem, coordSystem, group[0].coord);
 				var last = start;
 				if (style.positionOption == filled) {
@@ -426,6 +430,19 @@ class Scatter {
 					#if !(haxeui_heaps)
 					dataCanvas.componentGraphics.closePath();
 					#end
+				} else {
+					if (hoverElement != null && hoverElement.groupIndex == j) {
+						var p = ConvertCoords.convertFromCore(scatterCalc.coordSystem, coordSystem,
+							new hxchart.core.utils.Point(0, axes.axisCalc.ticksPerInfo[1][axes.axisCalc.axesInfo[1].tickInfo.zeroIndex].middlePos.y));
+						dataCanvas.componentGraphics.moveTo(last.x, last.y);
+						#if !(haxeui_heaps)
+						dataCanvas.componentGraphics.beginPath();
+						#end
+						dataCanvas.componentGraphics.moveTo(customEventInfo.coords[0].x, customEventInfo.coords[0].y);
+						dataCanvas.componentGraphics.strokeStyle(customEventInfo.border.color, customEventInfo.border.thickness, customEventInfo.border.alpha);
+
+						dataCanvas.componentGraphics.lineTo(customEventInfo.coords[0].x, p.y);
+					}
 				}
 			}
 		} else {
