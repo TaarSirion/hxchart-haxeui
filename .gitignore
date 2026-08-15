@@ -10,3 +10,5 @@ res/
 flixel.xml
 bin/
 TODO.md
+dump/
+.vscode/

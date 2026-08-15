@@ -26,6 +26,7 @@ import haxe.ui.geom.Point;
 import haxe.ui.containers.Absolute;
 import hxchart.core.trails.Scatter in ScatterCalc;
 import hxchart.core.optimization.OptimizationType;
+import hxchart.core.tickinfo.DateTickInfo;
 
 typedef EventPointIndex = {
 	groupIndex:Int,
@@ -296,8 +297,22 @@ class Scatter {
 		}
 	}
 
-	function coordsToValue(coord:Float, lowValue:Float, lowCoord:Float, highValue:Float, highCoord:Float) {
+	function coordsToValue(coord:Float, lowValue:Dynamic, lowCoord:Float, highValue:Dynamic, highCoord:Float, ?dateFormat:String) {
+		if (Std.isOfType(lowValue, Date) && Std.isOfType(highValue, Date)) {
+			var lowTime = cast(lowValue, Date).getTime();
+			var highTime = cast(highValue, Date).getTime();
+			var interpolated = TrailCalcs.transformValueBetweenTicks(lowTime, highTime, coord, lowCoord, highCoord);
+			return std.DateTools.format(Date.fromTime(interpolated), dateFormat != null ? dateFormat : "%Y-%m-%d");
+		}
 		return Utils.floatToStringPrecision(TrailCalcs.transformValueBetweenTicks(lowValue, highValue, coord, lowCoord, highCoord), 2);
+	}
+
+	function getDateFormat(axisIndex:Int):String {
+		var info = axes.axisCalc.axesInfo[axisIndex];
+		if (info.tickInfo != null && Std.isOfType(info.tickInfo, DateTickInfo)) {
+			return cast(info.tickInfo, DateTickInfo).format;
+		}
+		return null;
 	}
 
 	function onLineHover(eventPoint:Point, coordSystem:HaxeUICoords) {
@@ -315,8 +330,8 @@ class Scatter {
 					continue;
 				}
 
-				var x = coordsToValue(eventPoint.x, group[j - 1].values.x, coord1.x, group[j].values.x, coord2.x);
-				var y = coordsToValue(trueY, group[j - 1].values.y, coord1.y, group[j].values.y, coord2.y);
+				var x = coordsToValue(eventPoint.x, group[j - 1].values.x, coord1.x, group[j].values.x, coord2.x, getDateFormat(0));
+				var y = coordsToValue(trueY, group[j - 1].values.y, coord1.y, group[j].values.y, coord2.y, getDateFormat(1));
 				hoverElement = {
 					groupIndex: i,
 					values: {
