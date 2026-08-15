@@ -1,9 +1,0 @@
-digraph graphname {
-n47586 [shape=box,label="(47586)"];
-n47585 [shape=box,label="<function-end>
-(47585)"];
-n47584 [shape=box,label="<function-begin>
-(47584)"];
-n1 [shape=box,label="<root>
-(1)"];
-}
