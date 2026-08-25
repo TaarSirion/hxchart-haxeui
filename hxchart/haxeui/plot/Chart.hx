@@ -38,8 +38,8 @@ import hxchart.core.optimization.OptimizationType;
  * 
  * Beware that trails in the same plot share the same underlying coordinates (i.e. axes, or something similar) and styling. This may have unintended consequences, when the types don't mix well.
  */ @:composite(Builder)
-class Chart extends Component {
-	public var trailInfos:Array<TrailInfo>;
+class Chart<Tx, Ty> extends Component {
+	public var trailInfos:Array<TrailInfo<Tx, Ty>>;
 	public var trails:Array<Any>;
 	public var legendInfo:LegendInfo;
 
@@ -54,7 +54,7 @@ class Chart extends Component {
 
 	public var isAlive:Bool = false;
 
-	public function new(chartInfo:TrailInfo, ?legendInfo:LegendInfo, ?styleSheet:StyleSheet) {
+	public function new(chartInfo:TrailInfo<Tx, Ty>, ?legendInfo:LegendInfo, ?styleSheet:StyleSheet) {
 		super();
 		coreCoordinateSystem = new CoordinateSystem();
 		trailInfos = [];
@@ -130,14 +130,9 @@ class Chart extends Component {
 		}
 		var colors = [];
 		for (i => info in trailInfos) {
-			info.data.setGroups(info.type, Std.string(i + 1));
-
-			for (j => group in info.data.values.get("groups")) {
-				if (!(group is String)) {
-					continue;
-				}
-				if (!groups.exists((group : String))) {
-					groups.set((group : String), groupNumber);
+			for (j => group in info.data.getGroups()) {
+				if (!groups.exists(group)) {
+					groups.set(group, groupNumber);
 					groupNumber++;
 				}
 			}
@@ -183,15 +178,15 @@ class Chart extends Component {
 				info.style.colorPalette = colors;
 			}
 			if (info.style.alpha == null) {
-				info.style.alpha = 1;
+				info.style.alpha = Global(1);
 			}
 			if (info.style.size == null) {
-				info.style.size = 2;
+				info.style.size = Global(2);
 			}
 			if (info.style.borderStyle == null) {
 				info.style.borderStyle = {
-					thickness: 1,
-					alpha: 1
+					thickness: Global(1),
+					alpha: Global(1)
 				}
 			}
 			if (info.style.groups == null) {
@@ -201,7 +196,7 @@ class Chart extends Component {
 		}
 	}
 
-	@:call(AddChart) public function addChart(chartInfo:TrailInfo):Void;
+	@:call(AddChart) public function addChart(chartInfo:TrailInfo<Tx, Ty>):Void;
 }
 
 @:dox(hide) @:noCompletion
@@ -210,8 +205,8 @@ class ChartLayout extends DefaultLayout {}
 @:dox(hide) @:noCompletion
 private class AddChart extends Behaviour {
 	public override function call(param:Any = null):Variant {
-		var chart = cast(_component, Chart);
-		var chartInfo:TrailInfo = param;
+		var chart = cast(_component, Chart<Dynamic, Dynamic>);
+		var chartInfo:TrailInfo<Dynamic, Dynamic> = param;
 		chart.trailInfos.push(chartInfo);
 		chart.setData(true);
 		return null;
@@ -219,11 +214,11 @@ private class AddChart extends Behaviour {
 }
 
 class Builder extends CompositeBuilder {
-	var _chart:Chart;
+	var _chart:Chart<Dynamic, Dynamic>;
 	var eventHandler:EventHandler;
 	var registeredHover:Bool = false;
 
-	public function new(chart:Chart) {
+	public function new(chart:Chart<Dynamic, Dynamic>) {
 		super(chart);
 		_chart = chart;
 		_chart.styleSheet = chart.chartStyleSheet;
@@ -291,8 +286,8 @@ class Builder extends CompositeBuilder {
 								rotation: 90
 							}
 						];
-						chartInfo.axisInfo[0].setAxisInfo(chartInfo.data.values.get("x"));
-						chartInfo.axisInfo[1].setAxisInfo(chartInfo.data.values.get("y"));
+						chartInfo.axisInfo[0].setAxisInfo(chartInfo.data.x);
+						chartInfo.axisInfo[1].setAxisInfo(chartInfo.data.y);
 					} else if (chartInfo.axisInfo.length > 2) {
 						throw new Exception("Not able to use more than 2 axes for scatterplot!");
 					}
@@ -303,8 +298,8 @@ class Builder extends CompositeBuilder {
 						];
 					} else {
 						var coordSystem = new CoordinateSystem();
-						chartInfo.axisInfo[0].setAxisInfo(chartInfo.data.values.get("x"));
-						chartInfo.axisInfo[1].setAxisInfo(chartInfo.data.values.get("y"));
+						chartInfo.axisInfo[0].setAxisInfo(chartInfo.data.x);
+						chartInfo.axisInfo[1].setAxisInfo(chartInfo.data.y);
 						var axis = new Axis(axisID, chartInfo.axisInfo, coordSystem);
 						axis.percentHeight = 100;
 						axis.percentWidth = 100;
@@ -312,13 +307,13 @@ class Builder extends CompositeBuilder {
 						_chart.chartBody.addComponent(axis);
 					}
 
-					var scatter = null;
+					var scatter:Scatter<Dynamic, Dynamic> = null;
 					if (_chart.trails.length < (i + 1)) {
 						scatter = new Scatter(chartInfo, _chart.axes.get(axisID), _chart.chartBody, chartID, axisID, eventHandler,
 							_chart.coreCoordinateSystem, i);
 						_chart.trails.push(scatter);
 					} else {
-						scatter = _chart.trails[i];
+						scatter = cast _chart.trails[i];
 					}
 					scatter.validateChart(status);
 					if (!_chart.axes.exists(axisID)) {
@@ -336,13 +331,13 @@ class Builder extends CompositeBuilder {
 								rotation: 90
 							}
 						];
-						chartInfo.axisInfo[0].setAxisInfo(chartInfo.data.values.get("x"));
-						chartInfo.axisInfo[1].setAxisInfo(chartInfo.data.values.get("y"));
+						chartInfo.axisInfo[0].setAxisInfo(chartInfo.data.x);
+						chartInfo.axisInfo[1].setAxisInfo(chartInfo.data.y);
 					} else if (chartInfo.axisInfo.length > 2) {
 						throw new Exception("Not able to use more than 2 axes for scatterplot!");
 					} else {
-						chartInfo.axisInfo[0].setAxisInfo(chartInfo.data.values.get("x"));
-						chartInfo.axisInfo[1].setAxisInfo(chartInfo.data.values.get("y"));
+						chartInfo.axisInfo[0].setAxisInfo(chartInfo.data.x);
+						chartInfo.axisInfo[1].setAxisInfo(chartInfo.data.y);
 					}
 					if (_chart.axes.exists(axisID)) {
 						chartInfo.axisInfo = [
@@ -351,21 +346,21 @@ class Builder extends CompositeBuilder {
 						];
 					} else {
 						var coordSystem = new CoordinateSystem();
-						chartInfo.axisInfo[0].setAxisInfo(chartInfo.data.values.get("x"));
-						chartInfo.axisInfo[1].setAxisInfo(chartInfo.data.values.get("y"));
+						chartInfo.axisInfo[0].setAxisInfo(chartInfo.data.x);
+						chartInfo.axisInfo[1].setAxisInfo(chartInfo.data.y);
 						var axis = new Axis(axisID, chartInfo.axisInfo, coordSystem);
 						axis.percentHeight = 100;
 						axis.percentWidth = 100;
 						_chart.axes.set(axisID, axis);
 						_chart.chartBody.addComponent(axis);
 					}
-					var scatter = null;
+					var scatter:Scatter<Dynamic, Dynamic> = null;
 					if (_chart.trails.length < (i + 1)) {
 						scatter = new Scatter(chartInfo, _chart.axes.get(axisID), _chart.chartBody, chartID, axisID, eventHandler,
 							_chart.coreCoordinateSystem, i);
 						_chart.trails.push(scatter);
 					} else {
-						scatter = _chart.trails[i];
+						scatter = cast _chart.trails[i];
 					}
 					scatter.validateChart(status);
 					if (!_chart.axes.exists(axisID)) {
@@ -383,13 +378,13 @@ class Builder extends CompositeBuilder {
 								rotation: 90
 							}
 						];
-						chartInfo.axisInfo[0].setAxisInfo(chartInfo.data.values.get("x"));
-						chartInfo.axisInfo[1].setAxisInfo(chartInfo.data.values.get("y"));
+						chartInfo.axisInfo[0].setAxisInfo(chartInfo.data.x);
+						chartInfo.axisInfo[1].setAxisInfo(chartInfo.data.y);
 					} else if (chartInfo.axisInfo.length > 2) {
 						throw new Exception("Not able to use more than 2 axes for bar-chart!");
 					} else {
-						chartInfo.axisInfo[0].setAxisInfo(chartInfo.data.values.get("x"));
-						chartInfo.axisInfo[1].setAxisInfo(chartInfo.data.values.get("y"));
+						chartInfo.axisInfo[0].setAxisInfo(chartInfo.data.x);
+						chartInfo.axisInfo[1].setAxisInfo(chartInfo.data.y);
 					}
 					if (_chart.axes.exists(axisID)) {
 						chartInfo.axisInfo = [
@@ -398,20 +393,20 @@ class Builder extends CompositeBuilder {
 						];
 					} else {
 						var coordSystem = new CoordinateSystem();
-						chartInfo.axisInfo[0].setAxisInfo(chartInfo.data.values.get("x"));
-						chartInfo.axisInfo[1].setAxisInfo(chartInfo.data.values.get("y"));
+						chartInfo.axisInfo[0].setAxisInfo(chartInfo.data.x);
+						chartInfo.axisInfo[1].setAxisInfo(chartInfo.data.y);
 						var axis = new Axis(axisID, chartInfo.axisInfo, coordSystem);
 						axis.percentHeight = 100;
 						axis.percentWidth = 100;
 						_chart.axes.set(axisID, axis);
 						_chart.chartBody.addComponent(axis);
 					}
-					var bar = null;
+					var bar:Bar<Dynamic, Dynamic> = null;
 					if (_chart.trails.length < (i + 1)) {
 						bar = new Bar(chartInfo, _chart.axes.get(axisID), _chart.chartBody, chartID, axisID, _chart.coreCoordinateSystem);
 						_chart.trails.push(bar);
 					} else {
-						bar = _chart.trails[i];
+						bar = cast _chart.trails[i];
 					}
 					bar.validateChart(status);
 					if (!_chart.axes.exists(axisID)) {

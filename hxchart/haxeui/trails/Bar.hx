@@ -15,7 +15,7 @@ import hxchart.core.trails.Bar in BarCalc;
 using hxchart.core.utils.ArrayTools;
 using Lambda;
 
-class Bar {
+class Bar<Tx, Ty> {
 	public var id:String;
 
 	public var parent:Absolute;
@@ -23,12 +23,12 @@ class Bar {
 	public var colors:Array<Color>;
 	public var axes:Axis;
 
-	public var trailInfo:TrailInfo;
+	public var trailInfo:TrailInfo<Tx, Ty>;
 	public var axisID:String;
 
-	public var barCalc:BarCalc;
+	public var barCalc:BarCalc<Tx, Ty>;
 
-	public function new(trailInfo:TrailInfo, axes:Axis, parent:Absolute, id:String, axisID:String, coordSystem:CoordinateSystem) {
+	public function new(trailInfo:TrailInfo<Tx, Ty>, axes:Axis, parent:Absolute, id:String, axisID:String, coordSystem:CoordinateSystem) {
 		barCalc = new BarCalc(trailInfo, axes.axisCalc, coordSystem);
 		barCalc.validateChart();
 

@@ -11,6 +11,8 @@ import hxchart.core.coordinates.CoordinateSystem;
 import haxe.ui.events.MouseEvent;
 import hxchart.haxeui.utils.ConvertCoords;
 import hxchart.core.styling.TrailStyle;
+import hxchart.core.styling.TrailStyle.TrailStyleTools;
+import hxchart.core.styling.StyleValue;
 import hxchart.core.chart.ChartStatus;
 import hxchart.core.trails.TrailInfo;
 import hxchart.haxeui.axis.Axis;
@@ -36,7 +38,7 @@ typedef EventPointIndex = {
 	}
 }
 
-class Scatter {
+class Scatter<Tx, Ty> {
 	public var id:String;
 	public var axisID:String;
 	public var axes:Axis;
@@ -50,10 +52,10 @@ class Scatter {
 	var useOptimization:Bool;
 	var keepHoverOn:Bool = false;
 
-	public var scatterCalc:ScatterCalc;
+	public var scatterCalc:ScatterCalc<Tx, Ty>;
 
 	@:allow(hxchart.tests)
-	public var chartInfo:TrailInfo;
+	public var chartInfo:TrailInfo<Tx, Ty>;
 
 	public var colorPalette:Array<Int>;
 
@@ -77,7 +79,7 @@ class Scatter {
 
 	var trailIndex:Int;
 
-	public function new(chartInfo:TrailInfo, axes:Axis, parent:Absolute, id:String, axisID:String, eventHandler:EventHandler, coordSystem:CoordinateSystem,
+	public function new(chartInfo:TrailInfo<Tx, Ty>, axes:Axis, parent:Absolute, id:String, axisID:String, eventHandler:EventHandler, coordSystem:CoordinateSystem,
 			trailIndex:Int) {
 		scatterCalc = new ScatterCalc(chartInfo, axes.axisCalc, coordSystem);
 		scatterCalc.validateChart();
@@ -227,9 +229,9 @@ class Scatter {
 								coords: [dataPoint.coord],
 								values: [dataPoint.values.x, dataPoint.values.y],
 								border: {
-									thickness: dataPoint.borderThickness,
-									color: dataPoint.borderColor,
-									alpha: dataPoint.borderAlpha
+									thickness: Global(dataPoint.borderThickness),
+									color: Global(dataPoint.borderColor),
+									alpha: Global(dataPoint.borderAlpha)
 								},
 								alpha: dataPoint.alpha,
 								color: dataPoint.color,
@@ -241,9 +243,9 @@ class Scatter {
 								coords: [dataPoint.coord],
 								values: [dataPoint.values.x, dataPoint.values.y],
 								border: {
-									thickness: dataPoint.borderThickness,
-									color: dataPoint.borderColor,
-									alpha: 0.5
+									thickness: Global(dataPoint.borderThickness),
+									color: Global(dataPoint.borderColor),
+									alpha: Global(0.5)
 								},
 								alpha: 0.5,
 								color: dataPoint.color,
@@ -345,9 +347,9 @@ class Scatter {
 					coords: [new hxchart.core.utils.Point(eventPoint.x, trueY)],
 					values: [x, y],
 					border: {
-						thickness: group[j].borderThickness,
-						color: group[j].borderColor,
-						alpha: 0.5
+						thickness: Global(group[j].borderThickness),
+						color: Global(group[j].borderColor),
+						alpha: Global(0.5)
 					},
 					alpha: 0.5,
 					color: group[j].color,
@@ -454,7 +456,7 @@ class Scatter {
 						dataCanvas.componentGraphics.beginPath();
 						#end
 						dataCanvas.componentGraphics.moveTo(customEventInfo.coords[0].x, customEventInfo.coords[0].y);
-						dataCanvas.componentGraphics.strokeStyle(customEventInfo.border.color, customEventInfo.border.thickness, customEventInfo.border.alpha);
+						dataCanvas.componentGraphics.strokeStyle(TrailStyleTools.resolve(customEventInfo.border.color, 0), TrailStyleTools.resolve(customEventInfo.border.thickness, 0), TrailStyleTools.resolve(customEventInfo.border.alpha, 0));
 
 						dataCanvas.componentGraphics.lineTo(customEventInfo.coords[0].x, p.y);
 					}
@@ -468,7 +470,7 @@ class Scatter {
 					}
 					var coord = ConvertCoords.convertFromCore(scatterCalc.coordSystem, coordSystem, dataPoint.coord);
 					if (hoverElement != null && hoverElement.groupIndex == i && hoverElement.elementIndex == j) {
-						dataCanvas.componentGraphics.strokeStyle(customEventInfo.border.color, customEventInfo.border.thickness, customEventInfo.border.alpha);
+						dataCanvas.componentGraphics.strokeStyle(TrailStyleTools.resolve(customEventInfo.border.color, 0), TrailStyleTools.resolve(customEventInfo.border.thickness, 0), TrailStyleTools.resolve(customEventInfo.border.alpha, 0));
 						dataCanvas.componentGraphics.fillStyle(customEventInfo.color, customEventInfo.alpha);
 					} else {
 						dataCanvas.componentGraphics.strokeStyle(dataPoint.borderColor, dataPoint.borderThickness, dataPoint.borderAlpha);
