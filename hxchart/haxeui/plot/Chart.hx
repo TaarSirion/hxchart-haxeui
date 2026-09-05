@@ -1,6 +1,7 @@
 package hxchart.haxeui.plot;
 
 import hxchart.haxeui.trails.Pie;
+import hxchart.core.trails.Pie in CorePie;
 import hxchart.haxeui.trails.Bar;
 import hxchart.core.coordinates.CoordinateSystem;
 import haxe.Timer;
@@ -131,7 +132,15 @@ class Chart<Tx, Ty> extends Component {
 		}
 		var colors = [];
 		for (i => info in trailInfos) {
-			for (j => group in info.data.getGroups()) {
+			// A pie has no axes to anchor its categories: every slice is a
+			// category of its own, so legend and colors address each slice.
+			var groupNames = switch (info.type) {
+				case pie:
+					CorePie.effectiveGroups(info.data);
+				case _:
+					info.data.getGroups();
+			}
+			for (group in groupNames) {
 				if (!groups.exists(group)) {
 					groups.set(group, groupNumber);
 					groupNumber++;
@@ -143,28 +152,6 @@ class Chart<Tx, Ty> extends Component {
 		}
 		if (colors.length < groupNumber) {
 			colors = colors.concat(ColorPalettes.defaultColors(groupNumber - colors.length));
-		}
-		// Pie slices are colored individually when the data does not split them
-		// into groups, so the palette needs one entry per slice.
-		var paletteLength = groupNumber;
-		for (info in trailInfos) {
-			switch (info.type) {
-				case pie:
-					var pointCount = info.data.x != null ? info.data.x.length : info.data.y.length;
-					var distinctGroups = [];
-					for (group in info.data.getGroups()) {
-						if (!distinctGroups.contains(group)) {
-							distinctGroups.push(group);
-						}
-					}
-					if (distinctGroups.length <= 1 && pointCount > paletteLength) {
-						paletteLength = pointCount;
-					}
-				case _:
-			}
-		}
-		if (colors.length < paletteLength) {
-			colors = colors.concat(ColorPalettes.defaultColors(paletteLength - colors.length));
 		}
 		if (legendInfo.useLegend) {
 			legendInfo.validate();
