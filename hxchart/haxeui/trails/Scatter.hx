@@ -38,7 +38,7 @@ typedef EventPointIndex = {
 	}
 }
 
-class Scatter<Tx, Ty> {
+class Scatter<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 	public var id:String;
 	public var axisID:String;
 	public var axes:Axis;
@@ -56,6 +56,9 @@ class Scatter<Tx, Ty> {
 
 	@:allow(hxchart.tests)
 	public var chartInfo:TrailInfo<Tx, Ty>;
+
+	/** Alias of `chartInfo`, for the `TrailRenderer` interface. */
+	public var trailInfo:TrailInfo<Tx, Ty>;
 
 	public var colorPalette:Array<Int>;
 
@@ -140,6 +143,7 @@ class Scatter<Tx, Ty> {
 		this.id = id;
 		this.axisID = axisID;
 		this.chartInfo = chartInfo;
+		this.trailInfo = chartInfo;
 		if (axes != null) {
 			this.axes = axes;
 		}

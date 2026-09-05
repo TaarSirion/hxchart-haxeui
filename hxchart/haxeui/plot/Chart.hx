@@ -1,54 +1,58 @@
 package hxchart.haxeui.plot;
 
 import hxchart.haxeui.trails.Pie;
-import hxchart.core.trails.Pie in CorePie;
+import hxchart.haxeui.trails.TrailRenderer;
 import hxchart.haxeui.trails.Bar;
 import hxchart.core.coordinates.CoordinateSystem;
-import haxe.Timer;
-import hxchart.core.utils.Utils;
 import haxe.ui.core.Component;
 import haxe.ui.styles.StyleSheet;
 import haxe.ui.containers.HBox;
 import haxe.ui.containers.VBox;
-import hxchart.core.events.EventLayer.EventInfo;
 import hxchart.core.events.EventLayer.EventHandler;
 import haxe.ui.events.MouseEvent;
-// import hxchart.haxeui.trails.Bar;
 import haxe.ui.layouts.DefaultLayout;
 import hxchart.haxeui.colors.ColorPalettes;
-import haxe.ui.util.Variant;
 import haxe.ui.behaviours.Behaviour;
 import hxchart.haxeui.axis.Axis;
 import hxchart.haxeui.trails.Scatter;
-import hxchart.core.data.DataLayer.TrailData;
 import haxe.ui.core.CompositeBuilder;
-import haxe.Exception;
-import hxchart.core.axis.AxisTypes;
 import hxchart.haxeui.legend.Legend;
 import haxe.ui.containers.Absolute;
 import hxchart.core.chart.ChartStatus;
 import hxchart.core.trails.TrailInfo;
 import hxchart.core.legend.LegendInfo;
-import hxchart.core.optimization.OptimizationType;
-import hxchart.core.styling.PositionOptions.PositionOption;
+import hxchart.core.spec.ChartSpec;
+import hxchart.core.spec.NormalizedChart;
+import hxchart.core.spec.SpecTools;
 
 /**
- * Object for visualising one or multiple plots. 
- * 
- * A plot consists of one or multiple trails. A trail can be something like a scatter-plot, line-chart, bar-chart etc.
- * 
- * This allows the mixing of different types, for example scatter and line, into a single plot.
- * 
- * Beware that trails in the same plot share the same underlying coordinates (i.e. axes, or something similar) and styling. This may have unintended consequences, when the types don't mix well.
+ * Object for visualising one or multiple plots.
+ *
+ * A plot consists of one or multiple trails. A trail can be something like a
+ * scatter-plot, line-chart, bar-chart etc.
+ *
+ * A chart is defined declaratively through a `ChartSpec`: all defaults (axes,
+ * styling, groups, palette) are filled by `SpecTools.normalize`. The spec is
+ * the only input — `update(spec)` replaces the chart contents (Phase 1 rebuilds
+ * fully; later phases diff specs into granular updates).
+ *
+ * Beware that trails in the same plot share the same underlying coordinates
+ * (i.e. axes, or something similar) and styling. This may have unintended
+ * consequences, when the types don't mix well.
  */ @:composite(Builder)
 class Chart<Tx, Ty> extends Component {
+	public var spec:Null<ChartSpec<Tx, Ty>>;
 	public var trailInfos:Array<TrailInfo<Tx, Ty>>;
-	public var trails:Array<Any>;
+	public var trails:Array<TrailRenderer<Dynamic, Dynamic>>;
 	public var legendInfo:LegendInfo;
 
 	public var chartBody:Absolute;
+	/** Group registry across all traces, in order of first appearance. */
 	public var groups:Map<String, Int>;
-	public var groupNumber:Int;
+	/** Group names ordered by registry index, aligned with `palette`. */
+	public var groupOrder:Array<String>;
+	/** Chart-wide palette (user palettes + defaults), aligned with `groups`. */
+	public var palette:Array<Int>;
 	public var axes:Map<String, Axis>;
 	public var legend:Legend;
 	public var chartStyleSheet:StyleSheet;
@@ -57,21 +61,45 @@ class Chart<Tx, Ty> extends Component {
 
 	public var isAlive:Bool = false;
 
-	public function new(chartInfo:TrailInfo<Tx, Ty>, ?legendInfo:LegendInfo, ?styleSheet:StyleSheet) {
+	public function new(spec:ChartSpec<Tx, Ty>, ?styleSheet:StyleSheet) {
 		super();
 		coreCoordinateSystem = new CoordinateSystem();
-		trailInfos = [];
 		trails = [];
 		axes = new Map();
-		groups = new Map();
-		groupNumber = 0;
-		trailInfos.push(chartInfo);
 		chartStyleSheet = styleSheet;
-		setLegend(legendInfo, styleSheet);
-		setData();
+		applySpec(spec);
 	}
 
-	private function setLegend(legendInfo:LegendInfo, styleSheet:StyleSheet) {
+	/**
+	 * Replaces the chart definition with a new spec.
+	 *
+	 * Phase 1 rebuilds everything from the spec (correct, not yet incremental).
+	 */
+	public function update(spec:ChartSpec<Tx, Ty>):Void {
+		removeAllComponents();
+		trails = [];
+		axes = new Map();
+		isAlive = false;
+		applySpec(spec);
+		invalidateComponentData();
+	}
+
+	function applySpec(spec:ChartSpec<Tx, Ty>):Void {
+		this.spec = spec;
+		final normalized = SpecTools.normalize(spec, ColorPalettes.defaultColors);
+		trailInfos = normalized.trails;
+		groups = normalized.groups;
+		groupOrder = normalized.groupNames;
+		palette = normalized.palette;
+		// The chart body must exist before the legend layout attaches it.
+		chartBody = new Absolute();
+		chartBody.percentWidth = 100;
+		chartBody.percentHeight = 100;
+		setLegend(normalized.layout != null ? normalized.layout.legend : null);
+		buildLegendNodes();
+	}
+
+	private function setLegend(legendInfo:Null<LegendInfo>, ?styleSheet:StyleSheet) {
 		if (legendInfo == null) {
 			legendInfo = {
 				useLegend: false
@@ -123,123 +151,46 @@ class Chart<Tx, Ty> extends Component {
 		}
 	}
 
-	public function setData(reset:Bool = false) {
-		if (reset) {
-			legend.removeAllComponents();
-			legend.childNodes = [];
+	function buildLegendNodes():Void {
+		if (!legendInfo.useLegend) {
+			return;
 		}
-		for (info in trailInfos) {
-			info.validate();
+		legendInfo.validate();
+		if (legendInfo.data != null) {
+			for (node in legendInfo.data) {
+				legend.addNode(node);
+			}
+			return;
 		}
-		var colors = [];
-		for (i => info in trailInfos) {
-			// A pie has no axes to anchor its categories: every slice is a
-			// category of its own, so legend and colors address each slice.
-			var groupNames = switch (info.type) {
-				case pie:
-					CorePie.effectiveGroups(info.data);
-				case _:
-					info.data.getGroups();
+		// Iterate the ordered group list — Map iteration order is not
+		// guaranteed to match registry indices, and the palette is index-based.
+		for (i => group in groupOrder) {
+			if (legend.childNodes.contains(group)) {
+				continue;
 			}
-			for (group in groupNames) {
-				if (!groups.exists(group)) {
-					groups.set(group, groupNumber);
-					groupNumber++;
-				}
-			}
-			if (info.style != null && info.style.colorPalette != null) {
-				colors = colors.concat(info.style.colorPalette);
-			}
-		}
-		if (colors.length < groupNumber) {
-			colors = colors.concat(ColorPalettes.defaultColors(groupNumber - colors.length));
-		}
-		if (legendInfo.useLegend) {
-			legendInfo.validate();
-			if (legendInfo.data != null) {
-				for (node in legendInfo.data) {
-					legend.addNode(node);
-				}
-			} else {
-				var groupIterationIndex:Int = 0;
-				for (group in groups.keys()) {
-					if (legend.childNodes.contains(group)) {
-						continue;
-					}
-					legend.addNode({
-						style: {
-							symbol: legendInfo.nodeStyle.symbol,
-							symbolColor: colors[groupIterationIndex]
-						},
-						text: group
-					});
-					groupIterationIndex++;
-				}
-			}
-		}
-
-		for (info in trailInfos) {
-			if (reset) {
-				info.style = null;
-			}
-			if (info.style == null) {
-				info.style = {};
-			}
-			if (info.style.colorPalette == null) {
-				info.style.colorPalette = colors;
-			}
-			if (info.style.alpha == null) {
-				info.style.alpha = Global(1);
-			}
-			if (info.style.size == null) {
-				info.style.size = Global(2);
-			}
-			if (info.style.positionOption == null) {
-				info.style.positionOption = PositionOption.stacked;
-			}
-			if (info.style.borderStyle == null) {
-				info.style.borderStyle = {
-					thickness: Global(1),
-					alpha: Global(1)
-				}
-			}
-			if (info.style.groups == null) {
-				info.style.groups = groups;
-				info.style.colorPalette = colors;
-			}
+			legend.addNode({
+				style: {
+					symbol: legendInfo.nodeStyle.symbol,
+					symbolColor: palette[i]
+				},
+				text: group
+			});
 		}
 	}
-
-	@:call(AddChart) public function addChart(chartInfo:TrailInfo<Tx, Ty>):Void;
 }
 
 @:dox(hide) @:noCompletion
 class ChartLayout extends DefaultLayout {}
 
-@:dox(hide) @:noCompletion
-private class AddChart extends Behaviour {
-	public override function call(param:Any = null):Variant {
-		var chart = cast(_component, Chart<Dynamic, Dynamic>);
-		var chartInfo:TrailInfo<Dynamic, Dynamic> = param;
-		chart.trailInfos.push(chartInfo);
-		chart.setData(true);
-		return null;
-	}
-}
-
 class Builder extends CompositeBuilder {
 	var _chart:Chart<Dynamic, Dynamic>;
 	var eventHandler:EventHandler;
-	var registeredHover:Bool = false;
 
 	public function new(chart:Chart<Dynamic, Dynamic>) {
 		super(chart);
 		_chart = chart;
 		_chart.styleSheet = chart.chartStyleSheet;
 		eventHandler = {};
-		_chart.chartBody = new Absolute();
-		_chart.chartBody.percentWidth = 100;
-		_chart.chartBody.percentHeight = 100;
 		_chart.registerEvent(MouseEvent.MOUSE_MOVE, function(e) {
 			for (handler in eventHandler.hoverHandlers) {
 				handler(e);
@@ -277,180 +228,41 @@ class Builder extends CompositeBuilder {
 			_chart.axes = new Map();
 			eventHandler = {};
 		}
-		var axisID = "axis_0";
 		for (i => chartInfo in _chart.trailInfos) {
 			if (chartInfo == null) {
 				continue;
 			}
-
-			var chartID = "chart_" + i;
-			if (chartInfo.axisInfo != null) {
-				axisID = "axis_" + i;
-			}
+			// Axes (types, ticks, sharing) are resolved by SpecTools.normalize;
+			// here we only build one Axis component per referenced axis pair.
+			final pairKey = '${chartInfo.axisInfo[0].id}|${chartInfo.axisInfo[1].id}';
 			switch (chartInfo.type) {
-				case scatter:
-					if (chartInfo.axisInfo == null) {
-						chartInfo.axisInfo = [
-							{
-								id: "x_" + axisID,
-								rotation: 0
-							},
-							{
-								id: "y_" + axisID,
-								rotation: 90
-							}
-						];
-						chartInfo.axisInfo[0].setAxisInfo(chartInfo.data.x);
-						chartInfo.axisInfo[1].setAxisInfo(chartInfo.data.y);
-					} else if (chartInfo.axisInfo.length > 2) {
-						throw new Exception("Not able to use more than 2 axes for scatterplot!");
-					}
-					if (_chart.axes.exists(axisID)) {
-						chartInfo.axisInfo = [
-							_chart.axes.get(axisID).axisCalc.axesInfo[0],
-							_chart.axes.get(axisID).axisCalc.axesInfo[1]
-						];
-					} else {
-						var coordSystem = new CoordinateSystem();
-						chartInfo.axisInfo[0].setAxisInfo(chartInfo.data.x);
-						chartInfo.axisInfo[1].setAxisInfo(chartInfo.data.y);
-						var axis = new Axis(axisID, chartInfo.axisInfo, coordSystem);
-						axis.percentHeight = 100;
-						axis.percentWidth = 100;
-						_chart.axes.set(axisID, axis);
-						_chart.chartBody.addComponent(axis);
-					}
-
+				case scatter | line:
+					getOrCreateAxis(pairKey, chartInfo.axisInfo);
 					var scatter:Scatter<Dynamic, Dynamic> = null;
 					if (_chart.trails.length < (i + 1)) {
-						scatter = new Scatter(chartInfo, _chart.axes.get(axisID), _chart.chartBody, chartID, axisID, eventHandler,
+						scatter = new Scatter(chartInfo, _chart.axes.get(pairKey), _chart.chartBody, chartInfo.id, pairKey, eventHandler,
 							_chart.coreCoordinateSystem, i);
 						_chart.trails.push(scatter);
 					} else {
 						scatter = cast _chart.trails[i];
 					}
 					scatter.validateChart(status);
-					if (!_chart.axes.exists(axisID)) {
-						_chart.axes.set(axisID, scatter.axes);
-					}
-				case line:
-					if (chartInfo.axisInfo == null) {
-						chartInfo.axisInfo = [
-							{
-								id: "x_" + axisID,
-								rotation: 0
-							},
-							{
-								id: "y_" + axisID,
-								rotation: 90
-							}
-						];
-						chartInfo.axisInfo[0].setAxisInfo(chartInfo.data.x);
-						chartInfo.axisInfo[1].setAxisInfo(chartInfo.data.y);
-					} else if (chartInfo.axisInfo.length > 2) {
-						throw new Exception("Not able to use more than 2 axes for scatterplot!");
-					} else {
-						chartInfo.axisInfo[0].setAxisInfo(chartInfo.data.x);
-						chartInfo.axisInfo[1].setAxisInfo(chartInfo.data.y);
-					}
-					if (_chart.axes.exists(axisID)) {
-						chartInfo.axisInfo = [
-							_chart.axes.get(axisID).axisCalc.axesInfo[0],
-							_chart.axes.get(axisID).axisCalc.axesInfo[1]
-						];
-					} else {
-						var coordSystem = new CoordinateSystem();
-						chartInfo.axisInfo[0].setAxisInfo(chartInfo.data.x);
-						chartInfo.axisInfo[1].setAxisInfo(chartInfo.data.y);
-						var axis = new Axis(axisID, chartInfo.axisInfo, coordSystem);
-						axis.percentHeight = 100;
-						axis.percentWidth = 100;
-						_chart.axes.set(axisID, axis);
-						_chart.chartBody.addComponent(axis);
-					}
-					var scatter:Scatter<Dynamic, Dynamic> = null;
-					if (_chart.trails.length < (i + 1)) {
-						scatter = new Scatter(chartInfo, _chart.axes.get(axisID), _chart.chartBody, chartID, axisID, eventHandler,
-							_chart.coreCoordinateSystem, i);
-						_chart.trails.push(scatter);
-					} else {
-						scatter = cast _chart.trails[i];
-					}
-					scatter.validateChart(status);
-					if (!_chart.axes.exists(axisID)) {
-						_chart.axes.set(axisID, scatter.axes);
-					}
 				case bar:
-					if (chartInfo.axisInfo == null) {
-						chartInfo.axisInfo = [
-							{
-								id: "x_" + axisID,
-								rotation: 0
-							},
-							{
-								id: "y_" + axisID,
-								rotation: 90
-							}
-						];
-						chartInfo.axisInfo[0].setAxisInfo(chartInfo.data.x);
-						chartInfo.axisInfo[1].setAxisInfo(chartInfo.data.y);
-					} else if (chartInfo.axisInfo.length > 2) {
-						throw new Exception("Not able to use more than 2 axes for bar-chart!");
-					} else {
-						chartInfo.axisInfo[0].setAxisInfo(chartInfo.data.x);
-						chartInfo.axisInfo[1].setAxisInfo(chartInfo.data.y);
-					}
-					if (_chart.axes.exists(axisID)) {
-						chartInfo.axisInfo = [
-							_chart.axes.get(axisID).axisCalc.axesInfo[0],
-							_chart.axes.get(axisID).axisCalc.axesInfo[1]
-						];
-					} else {
-						var coordSystem = new CoordinateSystem();
-						chartInfo.axisInfo[0].setAxisInfo(chartInfo.data.x);
-						chartInfo.axisInfo[1].setAxisInfo(chartInfo.data.y);
-						var axis = new Axis(axisID, chartInfo.axisInfo, coordSystem);
-						axis.percentHeight = 100;
-						axis.percentWidth = 100;
-						_chart.axes.set(axisID, axis);
-						_chart.chartBody.addComponent(axis);
-					}
+					getOrCreateAxis(pairKey, chartInfo.axisInfo);
 					var bar:Bar<Dynamic, Dynamic> = null;
 					if (_chart.trails.length < (i + 1)) {
-						bar = new Bar(chartInfo, _chart.axes.get(axisID), _chart.chartBody, chartID, axisID, _chart.coreCoordinateSystem);
+						bar = new Bar(chartInfo, _chart.axes.get(pairKey), _chart.chartBody, chartInfo.id, pairKey, _chart.coreCoordinateSystem);
 						_chart.trails.push(bar);
 					} else {
 						bar = cast _chart.trails[i];
 					}
 					bar.validateChart(status);
-					if (!_chart.axes.exists(axisID)) {
-						_chart.axes.set(axisID, bar.axes);
-					}
 				case pie:
-				if (chartInfo.axisInfo == null) {
-						chartInfo.axisInfo = [
-							{
-								id: "x_" + axisID,
-								rotation: 0
-							},
-							{
-								id: "y_" + axisID,
-								rotation: 90
-							}
-						];
-						chartInfo.axisInfo[0].setAxisInfo(chartInfo.data.x);
-						chartInfo.axisInfo[1].setAxisInfo(chartInfo.data.y);
-					} else if (chartInfo.axisInfo.length > 2) {
-						throw new Exception("Not able to use more than 2 axes for bar-chart!");
-					} else {
-						chartInfo.axisInfo[0].setAxisInfo(chartInfo.data.x);
-						chartInfo.axisInfo[1].setAxisInfo(chartInfo.data.y);
-					}	
-				
-				var pie:Pie<Dynamic, Dynamic> = null;
-					
+					// A pie needs no axis component; its axisInfo only carries
+					// the value-axis types for the core calculation.
+					var pie:Pie<Dynamic, Dynamic> = null;
 					if (_chart.trails.length < (i + 1)) {
-						pie = new Pie(chartInfo, _chart.chartBody, chartID, _chart.coreCoordinateSystem);
+						pie = new Pie(chartInfo, _chart.chartBody, chartInfo.id, _chart.coreCoordinateSystem);
 						_chart.trails.push(pie);
 					} else {
 						pie = cast _chart.trails[i];
@@ -458,5 +270,16 @@ class Builder extends CompositeBuilder {
 					pie.validateChart(status);
 			}
 		}
+	}
+
+	function getOrCreateAxis(pairKey:String, axisInfo:Array<hxchart.core.axis.AxisInfo>):Void {
+		if (_chart.axes.exists(pairKey)) {
+			return;
+		}
+		var axis = new Axis(pairKey, axisInfo, new CoordinateSystem());
+		axis.percentHeight = 100;
+		axis.percentWidth = 100;
+		_chart.axes.set(pairKey, axis);
+		_chart.chartBody.addComponent(axis);
 	}
 }

@@ -10,7 +10,7 @@ import hxchart.core.chart.ChartStatus;
 import hxchart.core.styling.TrailStyle;
 import hxchart.core.utils.Trigonometry;
 
-class Pie<Tx, Ty> {
+class Pie<Tx, Ty> implements TrailRenderer<Tx, Ty> {
     public var id:String;
 
 	public var parent:Absolute;

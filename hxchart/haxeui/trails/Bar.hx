@@ -15,7 +15,7 @@ import hxchart.core.trails.Bar in BarCalc;
 using hxchart.core.utils.ArrayTools;
 using Lambda;
 
-class Bar<Tx, Ty> {
+class Bar<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 	public var id:String;
 
 	public var parent:Absolute;
