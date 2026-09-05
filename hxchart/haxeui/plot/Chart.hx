@@ -30,6 +30,7 @@ import hxchart.core.chart.ChartStatus;
 import hxchart.core.trails.TrailInfo;
 import hxchart.core.legend.LegendInfo;
 import hxchart.core.optimization.OptimizationType;
+import hxchart.core.styling.PositionOptions.PositionOption;
 
 /**
  * Object for visualising one or multiple plots. 
@@ -192,6 +193,9 @@ class Chart<Tx, Ty> extends Component {
 			}
 			if (info.style.size == null) {
 				info.style.size = Global(2);
+			}
+			if (info.style.positionOption == null) {
+				info.style.positionOption = PositionOption.stacked;
 			}
 			if (info.style.borderStyle == null) {
 				info.style.borderStyle = {
