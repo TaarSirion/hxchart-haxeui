@@ -1,5 +1,6 @@
 package hxchart.haxeui.plot;
 
+import hxchart.haxeui.trails.Pie;
 import hxchart.haxeui.trails.Bar;
 import hxchart.core.coordinates.CoordinateSystem;
 import haxe.Timer;
@@ -413,7 +414,35 @@ class Builder extends CompositeBuilder {
 						_chart.axes.set(axisID, bar.axes);
 					}
 				case pie:
-					return;
+				if (chartInfo.axisInfo == null) {
+						chartInfo.axisInfo = [
+							{
+								id: "x_" + axisID,
+								rotation: 0
+							},
+							{
+								id: "y_" + axisID,
+								rotation: 90
+							}
+						];
+						chartInfo.axisInfo[0].setAxisInfo(chartInfo.data.x);
+						chartInfo.axisInfo[1].setAxisInfo(chartInfo.data.y);
+					} else if (chartInfo.axisInfo.length > 2) {
+						throw new Exception("Not able to use more than 2 axes for bar-chart!");
+					} else {
+						chartInfo.axisInfo[0].setAxisInfo(chartInfo.data.x);
+						chartInfo.axisInfo[1].setAxisInfo(chartInfo.data.y);
+					}	
+				
+				var pie:Pie<Dynamic, Dynamic> = null;
+					
+					if (_chart.trails.length < (i + 1)) {
+						pie = new Pie(chartInfo, _chart.chartBody, chartID, _chart.coreCoordinateSystem);
+						_chart.trails.push(pie);
+					} else {
+						pie = cast _chart.trails[i];
+					}
+					pie.validateChart(status);
 			}
 		}
 	}
