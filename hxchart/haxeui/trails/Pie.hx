@@ -6,7 +6,8 @@ import haxe.ui.util.Color;
 import hxchart.core.trails.TrailInfo;
 import hxchart.core.coordinates.CoordinateSystem;
 import hxchart.core.trails.Pie in PieCalc;
-import hxchart.core.chart.ChartStatus;
+import hxchart.core.chart.Invalidation;
+import hxchart.core.chart.InvalidationTools;
 import hxchart.core.styling.TrailStyle;
 import hxchart.core.utils.Trigonometry;
 
@@ -42,12 +43,27 @@ class Pie<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 		this.trailInfo = trailInfo;
 	}
 
-    public function validateChart(status:ChartStatus) {
+	/**
+	 * Re-runs the pipeline stages requested by the flags.
+	 */
+	public function setTrailInfo(info:TrailInfo<Tx, Ty>):Void {
+		trailInfo = info;
+	}
+
+	public function refresh(flags:Invalidation):Void {
 		var canvasComponent = parent.findComponent(id, Canvas);
 		if (canvasComponent != null) {
 			dataCanvas = canvasComponent;
 		}
-		render(trailInfo.style);
+		if (InvalidationTools.needsData(flags)) {
+			pieCalc.setData(trailInfo.data, trailInfo.style);
+		}
+		if (InvalidationTools.needsPosition(flags)) {
+			pieCalc.positionData(trailInfo.style);
+		}
+		if (InvalidationTools.needsRender(flags)) {
+			render(trailInfo.style);
+		}
 	}
 
     public function render(style:TrailStyle):Void {

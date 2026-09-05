@@ -2,7 +2,8 @@ package hxchart.haxeui.trails;
 
 import hxchart.core.coordinates.CoordinateSystem;
 import hxchart.haxeui.utils.ConvertCoords;
-import hxchart.core.chart.ChartStatus;
+import hxchart.core.chart.Invalidation;
+import hxchart.core.chart.InvalidationTools;
 import haxe.ui.geom.Point;
 import hxchart.core.styling.TrailStyle;
 import hxchart.haxeui.axis.Axis;
@@ -49,12 +50,27 @@ class Bar<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 		this.trailInfo = trailInfo;
 	}
 
-	public function validateChart(status:ChartStatus) {
+	/**
+	 * Re-runs the pipeline stages requested by the flags.
+	 */
+	public function setTrailInfo(info:TrailInfo<Tx, Ty>):Void {
+		trailInfo = info;
+	}
+
+	public function refresh(flags:Invalidation):Void {
 		var canvasComponent = parent.findComponent(id, Canvas);
 		if (canvasComponent != null) {
 			dataCanvas = canvasComponent;
 		}
-		render(trailInfo.style);
+		if (InvalidationTools.needsData(flags)) {
+			barCalc.setData(trailInfo.data, trailInfo.style);
+		}
+		if (InvalidationTools.needsPosition(flags)) {
+			barCalc.positionData(trailInfo.style);
+		}
+		if (InvalidationTools.needsRender(flags)) {
+			render(trailInfo.style);
+		}
 	}
 
 	var isXCategoric:Bool = false;

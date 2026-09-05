@@ -13,7 +13,8 @@ import hxchart.haxeui.utils.ConvertCoords;
 import hxchart.core.styling.TrailStyle;
 import hxchart.core.styling.TrailStyle.TrailStyleTools;
 import hxchart.core.styling.StyleValue;
-import hxchart.core.chart.ChartStatus;
+import hxchart.core.chart.Invalidation;
+import hxchart.core.chart.InvalidationTools;
 import hxchart.core.trails.TrailInfo;
 import hxchart.haxeui.axis.Axis;
 import haxe.ui.containers.Box;
@@ -161,16 +162,32 @@ class Scatter<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 		}
 	}
 
-	public function validateChart(status:ChartStatus) {
+	/**
+	 * Re-runs the pipeline stages requested by the flags.
+	 */
+	public function setTrailInfo(info:TrailInfo<Tx, Ty>):Void {
+		chartInfo = info;
+		trailInfo = info;
+	}
+
+	public function refresh(flags:Invalidation):Void {
 		var canvasComponent = parent.findComponent(id);
 		if (canvasComponent != null) {
 			dataCanvas = canvasComponent;
 		}
-		var canvasComponent = parent.findComponent(id + "_hover");
-		if (canvasComponent != null) {
-			eventLayer = canvasComponent;
+		var hoverComponent = parent.findComponent(id + "_hover");
+		if (hoverComponent != null) {
+			eventLayer = hoverComponent;
 		}
-		render(chartInfo.style);
+		if (InvalidationTools.needsData(flags)) {
+			scatterCalc.setData(chartInfo.data, chartInfo.style);
+		}
+		if (InvalidationTools.needsPosition(flags)) {
+			scatterCalc.positionData(chartInfo.style);
+		}
+		if (InvalidationTools.needsRender(flags)) {
+			render(chartInfo.style);
+		}
 	}
 
 	function stopTimer() {
