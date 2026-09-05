@@ -144,6 +144,28 @@ class Chart<Tx, Ty> extends Component {
 		if (colors.length < groupNumber) {
 			colors = colors.concat(ColorPalettes.defaultColors(groupNumber - colors.length));
 		}
+		// Pie slices are colored individually when the data does not split them
+		// into groups, so the palette needs one entry per slice.
+		var paletteLength = groupNumber;
+		for (info in trailInfos) {
+			switch (info.type) {
+				case pie:
+					var pointCount = info.data.x != null ? info.data.x.length : info.data.y.length;
+					var distinctGroups = [];
+					for (group in info.data.getGroups()) {
+						if (!distinctGroups.contains(group)) {
+							distinctGroups.push(group);
+						}
+					}
+					if (distinctGroups.length <= 1 && pointCount > paletteLength) {
+						paletteLength = pointCount;
+					}
+				case _:
+			}
+		}
+		if (colors.length < paletteLength) {
+			colors = colors.concat(ColorPalettes.defaultColors(paletteLength - colors.length));
+		}
 		if (legendInfo.useLegend) {
 			legendInfo.validate();
 			if (legendInfo.data != null) {
