@@ -10,14 +10,13 @@ import haxe.ui.containers.HBox;
 import haxe.ui.containers.VBox;
 import hxchart.core.chart.Invalidation;
 import hxchart.core.chart.InvalidationFlag;
-import hxchart.core.events.EventLayer.EventHandler;
-import haxe.ui.events.MouseEvent;
 import haxe.ui.layouts.DefaultLayout;
 import hxchart.haxeui.colors.ColorPalettes;
 import hxchart.haxeui.axis.Axis;
 import hxchart.haxeui.trails.Scatter;
 import haxe.ui.core.CompositeBuilder;
 import hxchart.haxeui.legend.Legend;
+import hxchart.haxeui.interaction.InteractionManager;
 import haxe.ui.containers.Absolute;
 import hxchart.core.trails.TrailInfo;
 import hxchart.core.legend.LegendInfo;
@@ -26,6 +25,8 @@ import hxchart.core.spec.LayoutSpec;
 import hxchart.core.spec.NormalizedChart;
 import hxchart.core.spec.SpecDiff;
 import hxchart.core.spec.SpecTools;
+import hxchart.core.events.EventBus;
+import hxchart.core.spec.InteractionSpec;
 
 /**
  * Object for visualising one or multiple plots.
@@ -63,6 +64,10 @@ class Chart<Tx, Ty> extends Component {
 
 	/** Chart-level invalidation flags, consumed by the update pass. */
 	public var invalidation:Invalidation = new Invalidation();
+	/** Typed event dispatch for interaction events (hover/click/...). */
+	public var eventBus:EventBus<Tx, Ty> = new EventBus<Tx, Ty>();
+	/** Interaction behaviors requested through the spec. */
+	public var interactions:Array<InteractionSpec> = [];
 	/** Per-trail pending invalidation flags, aligned with `trails`. */
 	public var trailInvalidations:Array<Null<Invalidation>> = [];
 
@@ -132,6 +137,7 @@ class Chart<Tx, Ty> extends Component {
 		groups = normalized.groups;
 		groupOrder = normalized.groupNames;
 		palette = normalized.palette;
+		interactions = normalized.interactions;
 		if (diff.legend) {
 			invalidation.mark(InvalidationFlag.Legend);
 		}
@@ -156,6 +162,7 @@ class Chart<Tx, Ty> extends Component {
 		groups = normalized.groups;
 		groupOrder = normalized.groupNames;
 		palette = normalized.palette;
+		interactions = normalized.interactions;
 		trailInvalidations = [for (info in normalized.trails) null];
 		// The chart body must exist before the legend layout attaches it.
 		chartBody = new Absolute();
@@ -303,27 +310,19 @@ class ChartLayout extends DefaultLayout {}
 
 class Builder extends CompositeBuilder {
 	var _chart:Chart<Dynamic, Dynamic>;
-	var eventHandler:EventHandler;
+	var interaction:InteractionManager;
 
 	public function new(chart:Chart<Dynamic, Dynamic>) {
 		super(chart);
 		_chart = chart;
 		_chart.styleSheet = chart.chartStyleSheet;
-		eventHandler = {};
-		_chart.registerEvent(MouseEvent.MOUSE_MOVE, function(e) {
-			for (handler in eventHandler.hoverHandlers) {
-				handler(e);
-			}
-		});
-		// _chart.registerEvent(MouseEvent.CLICK, function(e) {
-		// 	for (handler in eventHandler.clickHandlers) {
-		// 		handler(e);
-		// 	}
-		// });
 	}
 
 	override function destroy() {
-		_chart.unregisterEvents(MouseEvent.MOUSE_MOVE);
+		if (interaction != null) {
+			interaction.destroy();
+			interaction = null;
+		}
 		super.destroy();
 	}
 
@@ -347,7 +346,9 @@ class Builder extends CompositeBuilder {
 	function runCharts():Void {
 		final chartFlags = _chart.invalidation;
 		if (!_chart.isAlive) {
-			eventHandler = {};
+			if (interaction == null) {
+				interaction = new InteractionManager(_chart, _chart.eventBus, hasTooltip());
+			}
 			for (i in 0..._chart.trailInfos.length) {
 				ensureTrail(i);
 			}
@@ -406,6 +407,10 @@ class Builder extends CompositeBuilder {
 		chartFlags.clear();
 	}
 
+	function hasTooltip():Bool {
+		return _chart.interactions != null && _chart.interactions.contains(Tooltip);
+	}
+
 	function pairKeyFor(info:TrailInfo<Dynamic, Dynamic>):String {
 		return '${info.axisInfo[0].id}|${info.axisInfo[1].id}';
 	}
@@ -435,7 +440,7 @@ class Builder extends CompositeBuilder {
 		final pairKey = pairKeyFor(info);
 		switch (info.type) {
 			case scatter | line:
-				return new Scatter(info, _chart.axes.get(pairKey), _chart.chartBody, info.id, pairKey, eventHandler, _chart.coreCoordinateSystem, i);
+				return new Scatter(info, _chart.axes.get(pairKey), _chart.chartBody, info.id, pairKey, _chart.coreCoordinateSystem, i);
 			case bar:
 				return new Bar(info, _chart.axes.get(pairKey), _chart.chartBody, info.id, pairKey, _chart.coreCoordinateSystem);
 			case pie:

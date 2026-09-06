@@ -4,6 +4,8 @@ import hxchart.core.coordinates.CoordinateSystem;
 import hxchart.haxeui.utils.ConvertCoords;
 import hxchart.core.chart.Invalidation;
 import hxchart.core.chart.InvalidationTools;
+import hxchart.core.interaction.PickResult;
+import hxchart.core.events.EventLayer.EventObject;
 import haxe.ui.geom.Point;
 import hxchart.core.styling.TrailStyle;
 import hxchart.haxeui.axis.Axis;
@@ -71,6 +73,31 @@ class Bar<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 		if (InvalidationTools.needsRender(flags)) {
 			render(trailInfo.style);
 		}
+	}
+
+	public function pick(local:hxchart.core.utils.Point, core:hxchart.core.utils.Point, corePerPixel:Float):Null<PickResult<Tx, Ty>> {
+		return barCalc.pick(core, corePerPixel);
+	}
+
+	public function setHovered(pick:Null<PickResult<Tx, Ty>>):Void {
+		// No hover highlight yet.
+	}
+
+	public function buildEventObject(pick:PickResult<Tx, Ty>):EventObject {
+		final rec = barCalc.dataByGroup[pick.groupIndex][pick.pointIndex];
+		return {
+			coords: [rec.coord],
+			values: [rec.values.x, rec.values.y],
+			color: rec.color,
+			alpha: rec.alpha,
+			size: null,
+			border: {
+				thickness: Global(rec.borderWidth),
+				color: Global(rec.borderColor),
+				alpha: Global(rec.borderAlpha)
+			},
+			render: null
+		};
 	}
 
 	var isXCategoric:Bool = false;

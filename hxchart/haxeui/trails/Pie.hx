@@ -8,7 +8,12 @@ import hxchart.core.coordinates.CoordinateSystem;
 import hxchart.core.trails.Pie in PieCalc;
 import hxchart.core.chart.Invalidation;
 import hxchart.core.chart.InvalidationTools;
+import hxchart.core.interaction.PickResult;
+import hxchart.core.interaction.PickResult;
+import hxchart.core.events.EventLayer.EventObject;
+import hxchart.core.styling.TrailStyle.TrailStyleTools;
 import hxchart.core.styling.TrailStyle;
+import hxchart.core.utils.Point;
 import hxchart.core.utils.Trigonometry;
 
 class Pie<Tx, Ty> implements TrailRenderer<Tx, Ty> {
@@ -64,6 +69,70 @@ class Pie<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 		if (InvalidationTools.needsRender(flags)) {
 			render(trailInfo.style);
 		}
+	}
+
+	public function pick(local:hxchart.core.utils.Point, core:hxchart.core.utils.Point, corePerPixel:Float):Null<PickResult<Tx, Ty>> {
+		// The rendered pie is a circle at the canvas center with radius
+		// min(width, height) / 2, so the hit test runs in canvas space (the
+		// core-space pick would be an ellipse on non-square canvases).
+		if (parent.width <= 0 || parent.height <= 0) {
+			return null;
+		}
+		final cx = parent.width / 2;
+		final cy = parent.height / 2;
+		final radius = Math.min(parent.width, parent.height) / 2;
+		final dx = local.x - cx;
+		final dy = local.y - cy;
+		if (dx * dx + dy * dy > radius * radius) {
+			return null;
+		}
+		var angle = Math.atan2(-dy, dx) * 180 / Math.PI; // core-style ccw: canvas y is flipped
+		if (angle < 0) {
+			angle += 360;
+		}
+		for (i => group in pieCalc.dataByGroup) {
+			for (j => dataPoint in group) {
+				if (!dataPoint.allowed) {
+					continue;
+				}
+				if (angle >= dataPoint.startAngle && angle < dataPoint.endAngle) {
+					return {
+						traceId: trailInfo.id,
+						pointIndex: j,
+						groupIndex: i,
+						group: TrailStyleTools.groupNameFor(trailInfo.style.groups, i),
+						values: {x: dataPoint.values.x, y: dataPoint.values.y},
+						color: dataPoint.color,
+						alpha: dataPoint.alpha,
+						size: null,
+						borderThickness: dataPoint.borderThickness,
+						corePoint: pieCalc.sliceAnchor(i, j)
+					};
+				}
+			}
+		}
+		return null;
+	}
+
+	public function setHovered(pick:Null<PickResult<Tx, Ty>>):Void {
+		// No hover highlight yet.
+	}
+
+	public function buildEventObject(pick:PickResult<Tx, Ty>):EventObject {
+		final rec = pieCalc.dataByGroup[pick.groupIndex][pick.pointIndex];
+		return {
+			coords: [pick.corePoint],
+			values: [rec.values.x, rec.values.y],
+			color: rec.color,
+			alpha: rec.alpha,
+			size: null,
+			border: {
+				thickness: Global(rec.borderThickness),
+				color: Global(rec.borderColor),
+				alpha: Global(rec.borderAlpha)
+			},
+			render: null
+		};
 	}
 
     public function render(style:TrailStyle):Void {
