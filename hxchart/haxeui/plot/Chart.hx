@@ -36,8 +36,6 @@ import hxchart.core.events.EventBus;
 import hxchart.core.events.ChartEvent;
 import haxe.ui.events.MouseEvent;
 import hxchart.core.spec.InteractionSpec;
-import hxchart.core.tickinfo.TickInfo;
-import haxe.ui.events.MouseEvent;
 
 /**
  * Object for visualising one or multiple plots.

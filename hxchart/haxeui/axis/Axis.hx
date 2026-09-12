@@ -38,7 +38,7 @@ class Axis extends Absolute {
 	public final TICKLENGTH:Int = 7;
 	public final SUBTICKLENGTH:Int = 4;
 	public final TICKFONTSIZE:Int = 10;
-	public final SUBTICKFONTSIZE:Int = 6;
+	public final SUBTICKFONTSIZE:Int = 8;
 	/** Color of the gridlines drawn across the plot area (from `ChartTheme`). */
 	public var GRIDCOLOR(get, null):Int;
 	/** Upper bound (core units) for the auto-grown tick margin. */
@@ -97,24 +97,9 @@ class Axis extends Absolute {
 	}
 
 	override function onResized() {
-		// axisLength = width * 0.9;
-		// if (axisRotation == 270) {
-		// 	axisLength = height * 0.9;
-		// }
+		// Axis length is fixed by the core coordinate system (see positionStartPoint).
 		super.onResized();
 	}
-
-	/**
-	 * Left margin for the Axis object.
-	 */
-	@:allow(hxchart.tests)
-	final axisMarginLeft:Float = 30;
-
-	/**
-	 * Top margin for the Axis object.
-	 */
-	@:allow(hxchart.tests)
-	final axisMarginTop:Float = 30;
 
 	/**
 	 * Title margin for each individual axis. 
@@ -123,15 +108,7 @@ class Axis extends Absolute {
 }
 
 @:dox(hide) @:noCompletion
-private class Layout extends DefaultLayout {
-	public override function repositionChildren() {
-		var axis = cast(_component, Axis);
-	}
-
-	override function resizeChildren() {
-		super.resizeChildren();
-	}
-}
+private class Layout extends DefaultLayout {}
 
 @:dox(hide) @:noCompletion
 private class Draw extends Behaviour {
@@ -199,8 +176,12 @@ private class Draw extends Behaviour {
 						break;
 					}
 
-					title.left = x == 0 ? (start.x - axis.titleMargin) : x / 2;
-					title.top = y == 0 ? (start.y + axis.titleMargin) : y / 2;
+					// Auto-centered placement: center the title over the axis by
+					// its measured width/height (the old left-edge-at-center put
+					// horizontal titles half a label width to the right).
+					final td = title.getTextDisplay();
+					title.left = x == 0 ? (start.x - axis.titleMargin) : (x - td.textWidth) / 2;
+					title.top = y == 0 ? (start.y + axis.titleMargin) : (y - td.textHeight) / 2;
 					titlePos = new Point(title.left, title.top);
 					titleEnd = new Point(title.width, title.height);
 				}
@@ -386,7 +367,11 @@ private class AxisBuilder extends CompositeBuilder {
 
 	/**
 	 * Positions every tick label once, in the flat order the labels were added
-	 * (ticks of the first axis info, then the second).
+	 * (ticks of the first axis info, then the second). For the standard
+	 * orientations, dense or wide labels that would collide with the previous
+	 * shown label are skipped — the tick mark and its gridline stay, only the
+	 * text is hidden, so categorical axes with many categories no longer
+	 * smudge.
 	 */
 	function positionAllTickLabels():Void {
 		final coordSystem = {
@@ -396,10 +381,26 @@ private class AxisBuilder extends CompositeBuilder {
 		}
 		var index = 0;
 		for (i => info in _axis.axisCalc.axesInfo) {
+			final horizontal = info.rotation == 0; // labels extend horizontally; vertical labels stack in height
+			final overlapSafe = info.rotation == 0 || info.rotation == 90;
+			var lastShownEnd:Null<Float> = null;
 			for (tick in _axis.axisCalc.ticksPerInfo[i]) {
 				final label = cast(_tickLabelLayer.childComponents[0].childComponents[index], Label);
 				positionTickLabel(tick, label, coordSystem);
 				index++;
+				if (!overlapSafe) {
+					continue;
+				}
+				// Skip a label that would overlap the previous shown one
+				// (8px gap); the tick mark and gridline remain.
+				final display = label.getTextDisplay();
+				final start = horizontal ? label.left : label.top;
+				final end = start + (horizontal ? display.textWidth : display.textHeight);
+				final shown = !tick.hidden && (lastShownEnd == null || start >= lastShownEnd + 8);
+				label.hidden = tick.hidden || !shown;
+				if (shown) {
+					lastShownEnd = end;
+				}
 			}
 		}
 	}

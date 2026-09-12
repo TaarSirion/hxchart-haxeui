@@ -9,7 +9,6 @@ import hxchart.core.trails.Pie in PieCalc;
 import hxchart.core.chart.Invalidation;
 import hxchart.core.chart.InvalidationTools;
 import hxchart.core.interaction.PickResult;
-import hxchart.core.interaction.PickResult;
 import hxchart.core.events.EventLayer.EventObject;
 import hxchart.core.styling.TrailStyle.TrailStyleTools;
 import hxchart.core.styling.TrailStyle;

@@ -51,12 +51,13 @@ class InteractionManager {
 	var lastClickTime:Float = 0;
 	var lastClickLocal:Null<Point>;
 	var lastMouse:Null<Point>;
-	static inline final HIDE_DELAY:Int = 5;
 	static inline final LINE_PICK_RADIUS:Float = 5;
 	static inline final ZOOM_STEP:Float = 1.15;
 	static inline final DOUBLE_CLICK_MS:Float = 350;
 	/** How far zoom/pan may go past the original domain (fraction of its span). */
 	static inline final ZOOM_OVERSHOOT:Float = 0.05;
+	/** Tooltip hide delay (ms) after the pointer leaves the data; tune it to taste. */
+	public static var tooltipHideDelayMs:Int = 5;
 
 	public function new(chart:Chart<Dynamic, Dynamic>, bus:EventBus<Dynamic, Dynamic>, interactions:Array<InteractionSpec>) {
 		this.chart = chart;
@@ -557,11 +558,11 @@ class InteractionManager {
 	function hideAfterDelay():Void {
 		stopHideTimer();
 		// Timer.delay self-stops after firing; a plain `new Timer(...)` would
-		// keep repeating every HIDE_DELAY ms.
+		// keep repeating every tooltipHideDelayMs ms.
 		hideTimer = Timer.delay(() -> {
 			tooltip.hide();
 			hideTimer = null;
-		}, HIDE_DELAY);
+		}, tooltipHideDelayMs);
 	}
 
 	function stopHideTimer():Void {
