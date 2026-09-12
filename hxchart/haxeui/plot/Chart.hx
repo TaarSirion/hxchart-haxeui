@@ -15,6 +15,7 @@ import hxchart.core.chart.Invalidation;
 import hxchart.core.chart.InvalidationFlag;
 import haxe.ui.layouts.DefaultLayout;
 import hxchart.haxeui.colors.ColorPalettes;
+import hxchart.haxeui.colors.ChartTheme;
 import hxchart.haxeui.axis.Axis;
 import hxchart.haxeui.trails.Scatter;
 import haxe.ui.core.CompositeBuilder;
@@ -402,12 +403,12 @@ class Chart<Tx, Ty> extends Component {
 		sheet.addRule(new RuleElement(".chart-title", [
 			new Directive("text-align", VString("center")),
 			new Directive("font-size", VDimension(PX(20))),
-			new Directive("color", VColor(0x000000))
+			new Directive("color", VColor(ChartTheme.textColor))
 		]));
 		sheet.addRule(new RuleElement(".chart-subtitle", [
 			new Directive("text-align", VString("center")),
 			new Directive("font-size", VDimension(PX(15))),
-			new Directive("color", VColor(0x000000))
+			new Directive("color", VColor(ChartTheme.textColor))
 		]));
 		return sheet;
 	}
@@ -416,7 +417,7 @@ class Chart<Tx, Ty> extends Component {
 		// haxeui 1.7 components have no alpha; dim via the node colors. The
 		// original color is passed in: LegendNode does not keep its `data`
 		// around, so it cannot be read back from the node.
-		final color = dimmed ? 0xAAAAAA : originalColor;
+		final color = dimmed ? ChartTheme.dimmedColor : originalColor;
 		node.symbolColor = color;
 		node.textColor = color;
 	}

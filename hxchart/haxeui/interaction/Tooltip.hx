@@ -7,6 +7,7 @@ import haxe.ui.core.Component;
 import haxe.ui.styles.StyleSheet;
 import haxe.ui.styles.elements.Directive;
 import haxe.ui.styles.elements.RuleElement;
+import hxchart.haxeui.colors.ChartTheme;
 
 /**
  * Shared hover tooltip of a chart (extracted from the old per-trail hover box).
@@ -20,16 +21,16 @@ class Tooltip extends Box {
 		styleSheet = new StyleSheet();
 		styleSheet.addRule(new RuleElement(".default-hover-box", [
 			new Directive("border-size", VDimension(PX(1))),
-			new Directive("border-color", VColor(0x000000)),
+			new Directive("border-color", VColor(ChartTheme.panelBorder)),
 			new Directive("border-style", VString("solid")),
-			new Directive("background-color", VColor(0xf5f5f5)),
+			new Directive("background-color", VColor(ChartTheme.panelBackground)),
 			new Directive("padding", VDimension(PX(10))),
 			// The tooltip must never become a mouse target: all pointer events
 			// pass through to the chart content below it, so it can neither
 			// block nor freeze the hover logic.
 			new Directive("pointer-events", VString("none"))
 		]));
-		styleSheet.addRule(new RuleElement(".default-hover-text", [new Directive("color", VColor(0x000000))]));
+		styleSheet.addRule(new RuleElement(".default-hover-text", [new Directive("color", VColor(ChartTheme.textColor))]));
 	}
 
 	/** Replaces the tooltip content. */

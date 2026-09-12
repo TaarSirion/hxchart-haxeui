@@ -3,6 +3,7 @@ package hxchart.haxeui.legend;
 import hxchart.core.legend.LegendInfo;
 import hxchart.core.legend.LegendPosition;
 import hxchart.core.legend.LegendNodeData;
+import hxchart.haxeui.colors.ChartTheme;
 import haxe.ui.styles.elements.Directive;
 import haxe.ui.styles.elements.RuleElement;
 import haxe.ui.components.Spacer;
@@ -205,25 +206,25 @@ class Builder extends CompositeBuilder {
 		_legend.styleSheet = new StyleSheet();
 		_legend.styleSheet.addRule(new RuleElement(".legend-class", [
 			new Directive("border-size", VDimension(PX(1))),
-			new Directive("border-color", VColor(0x000000)),
+			new Directive("border-color", VColor(ChartTheme.panelBorder)),
 			new Directive("border-style", VString("solid")),
-			new Directive("background-color", VColor(0xf5f5f5)),
+			new Directive("background-color", VColor(ChartTheme.panelBackground)),
 			new Directive("padding", VDimension(PX(10)))
 		]));
 		_legend.styleSheet.addRule(new RuleElement(".legend-title", [
 			new Directive("text-align", VString("center")),
 			new Directive("font-size", VDimension(PX(20))),
-			new Directive("color", VColor(0x000000))
+			new Directive("color", VColor(ChartTheme.textColor))
 		]));
 		_legend.styleSheet.addRule(new RuleElement(".legend-sub-title", [
 			new Directive("text-align", VString("center")),
 			new Directive("font-size", VDimension(PX(17))),
-			new Directive("color", VColor(0x000000))
+			new Directive("color", VColor(ChartTheme.textColor))
 		]));
 		_legend.styleSheet.addRule(new RuleElement(".legend-text", [
 			new Directive("text-align", VString("left")),
 			new Directive("font-size", VDimension(PX(15))),
-			new Directive("color", VColor(0x000000))
+			new Directive("color", VColor(ChartTheme.textColor))
 		]));
 		switch (_legend.legendPosition) {
 			case left:

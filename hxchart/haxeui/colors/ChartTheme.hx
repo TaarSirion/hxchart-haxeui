@@ -1,0 +1,23 @@
+package hxchart.haxeui.colors;
+
+/**
+ * Central display colors of the haxeui charts: axis lines, gridlines, text
+ * and the tooltip/legend panels used to be hardcoded per component (black on
+ * light gray in four places); they now resolve from here, so a host can
+ * re-theme every chart in one place. Set the fields before building charts
+ * (e.g. `ChartTheme.axisColor = 0xCCCCCC;` for a dark host).
+ */
+class ChartTheme {
+	/** Axis line and tick color. */
+	public static var axisColor:Int = 0x000000;
+	/** Gridline color drawn across the plot area. */
+	public static var gridColor:Int = 0xDDDDDD;
+	/** Default text color for axis/tick/legend/tooltip labels. */
+	public static var textColor:Int = 0x000000;
+	/** Tooltip and legend panel background. */
+	public static var panelBackground:Int = 0xf5f5f5;
+	/** Tooltip and legend panel border. */
+	public static var panelBorder:Int = 0x000000;
+	/** Legend node color while its group is toggled off. */
+	public static var dimmedColor:Int = 0xAAAAAA;
+}

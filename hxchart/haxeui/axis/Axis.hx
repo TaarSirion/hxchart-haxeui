@@ -1,6 +1,7 @@
 package hxchart.haxeui.axis;
 
 import hxchart.haxeui.utils.ConvertCoords;
+import hxchart.haxeui.colors.ChartTheme;
 import hxchart.core.utils.Trigonometry;
 import haxe.ds.Vector;
 import hxchart.core.utils.ArrayTools;
@@ -38,10 +39,14 @@ class Axis extends Absolute {
 	public final SUBTICKLENGTH:Int = 4;
 	public final TICKFONTSIZE:Int = 10;
 	public final SUBTICKFONTSIZE:Int = 6;
-	/** Color of the gridlines drawn across the plot area. */
-	public final GRIDCOLOR:Int = 0xDDDDDD;
+	/** Color of the gridlines drawn across the plot area (from `ChartTheme`). */
+	public var GRIDCOLOR(get, null):Int;
 	/** Upper bound (core units) for the auto-grown tick margin. */
 	public static inline final MAX_TICK_MARGIN:Float = 25;
+
+	private function get_GRIDCOLOR():Int {
+		return ChartTheme.gridColor;
+	}
 
 	/**
 	 * Called when auto-sizing changed the plot geometry (tick margins grown to
@@ -78,7 +83,7 @@ class Axis extends Absolute {
 		axisCalc.positionStartPoint();
 		axisCalc.setTicks(false);
 
-		axisColor = 0x000000;
+		axisColor = ChartTheme.axisColor;
 		if (styleSheet != null) {
 			axisStyleSheet = styleSheet;
 			var rule = styleSheet.findRule(".axis");
@@ -352,6 +357,9 @@ private class AxisBuilder extends CompositeBuilder {
 			for (tick in _axis.axisCalc.ticksPerInfo[i]) {
 				var label = new Label();
 				label.text = tick.text;
+				// Styleable from a chart stylesheet (color/font), without
+				// touching the per-tick fontSize set in positionTickLabel.
+				label.addClass("axis-tick-label");
 				_tickLabelLayer.childComponents[0].addComponent(label);
 			}
 		}
@@ -473,12 +481,15 @@ private class AxisBuilder extends CompositeBuilder {
 		_axis.styleSheet.addRule(new RuleElement(".axis-title", [
 			new Directive("text-align", VString("center")),
 			new Directive("font-size", VDimension(PX(17))),
-			new Directive("color", VColor(0x000000))
+			new Directive("color", VColor(ChartTheme.textColor))
 		]));
 		_axis.styleSheet.addRule(new RuleElement(".axis-subtitle", [
 			new Directive("text-align", VString("center")),
 			new Directive("font-size", VDimension(PX(15))),
-			new Directive("color", VColor(0x000000))
+			new Directive("color", VColor(ChartTheme.textColor))
+		]));
+		_axis.styleSheet.addRule(new RuleElement(".axis-tick-label", [
+			new Directive("color", VColor(ChartTheme.textColor))
 		]));
 	}
 

@@ -242,7 +242,7 @@ class Scatter<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 					continue;
 				}
 				if (style.positionOption == filled) {
-					dataCanvas.componentGraphics.fillStyle(group[0].color, 0.5);
+					dataCanvas.componentGraphics.fillStyle(group[0].color, style.fillAlpha != null ? style.fillAlpha : 0.5);
 				} else {
 					dataCanvas.componentGraphics.fillStyle(0x000000, 0);
 				}
@@ -295,6 +295,27 @@ class Scatter<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 						hoveredPick.borderThickness != null ? hoveredPick.borderThickness : 1, 0.5);
 					dataCanvas.componentGraphics.moveTo(anchor.x, anchor.y);
 					dataCanvas.componentGraphics.lineTo(anchor.x, zero.y);
+				}
+				if (style.markers == true) {
+					// Vertex markers (style.markers): a point at every allowed
+					// vertex, sized and styled like a scatter point; the
+					// hovered vertex brightens like the scatter hover.
+					for (k => dataPoint in group) {
+						if (!dataPoint.allowed) {
+							continue;
+						}
+						final p = ConvertCoords.convertFromCore(scatterCalc.coordSystem, coordSystem, dataPoint.coord);
+						final hoveredVertex = hoveredPick != null && hoveredPick.groupIndex == j && hoveredPick.pointIndex == k;
+						if (hoveredVertex) {
+							dataCanvas.componentGraphics.strokeStyle(hoveredPick.color,
+								hoveredPick.borderThickness != null ? hoveredPick.borderThickness : 1, 0.5);
+							dataCanvas.componentGraphics.fillStyle(hoveredPick.color, hoveredPick.alpha != null ? hoveredPick.alpha : 0.5);
+						} else {
+							dataCanvas.componentGraphics.strokeStyle(dataPoint.borderColor, dataPoint.borderThickness, dataPoint.borderAlpha);
+							dataCanvas.componentGraphics.fillStyle(dataPoint.color, dataPoint.alpha);
+						}
+						dataCanvas.componentGraphics.circle(p.x, p.y, dataPoint.size);
+					}
 				}
 			}
 		} else {
