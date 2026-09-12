@@ -9,10 +9,12 @@ import hxchart.core.events.ChartEvent;
 import hxchart.core.events.EventBus;
 import hxchart.core.spec.InteractionSpec;
 import hxchart.core.tickinfo.NumericTickInfo;
+import hxchart.core.tickinfo.DateTickInfo;
 import hxchart.core.tickinfo.DomainEvent;
 import hxchart.core.interaction.ZoomTools;
 import hxchart.core.interaction.PickResult;
 import hxchart.core.utils.Point;
+import hxchart.core.utils.Utils;
 import hxchart.haxeui.plot.Chart;
 import hxchart.haxeui.trails.TrailRenderer;
 
@@ -481,12 +483,35 @@ class InteractionManager {
 				}
 			}
 		}
-		return hxchart.haxeui.interaction.Tooltip.defaultContent(formatValue(pick.values.x), formatValue(pick.values.y), pick.group);
+		return hxchart.haxeui.interaction.Tooltip.defaultContent(formatValue(pick.values.x, dateFormatFor(info, 0), pick.interpolated == true),
+			formatValue(pick.values.y, dateFormatFor(info, 1), pick.interpolated == true), pick.group);
 	}
 
-	function formatValue(v:Dynamic):String {
+	/**
+	 * The x (index 0) / y (index 1) axis' label date format, so hover dates
+	 * render like the axis ticks; the tick default otherwise.
+	 */
+	function dateFormatFor(info:hxchart.core.trails.TrailInfo<Dynamic, Dynamic>, axisIndex:Int):String {
+		final defaultFormat = "%Y-%m-%d";
+		if (info == null || info.axisInfo == null || info.axisInfo.length <= axisIndex) {
+			return defaultFormat;
+		}
+		final tickInfo = info.axisInfo[axisIndex].tickInfo;
+		if (Std.isOfType(tickInfo, DateTickInfo)) {
+			return cast(tickInfo, DateTickInfo).format;
+		}
+		return defaultFormat;
+	}
+
+	function formatValue(v:Dynamic, dateFormat:String = "%Y-%m-%d", interpolated:Bool = false):String {
 		if (Std.isOfType(v, Date)) {
-			return DateTools.format(cast v, "%Y-%m-%d");
+			return DateTools.format(cast v, dateFormat);
+		}
+		if (interpolated && Std.isOfType(v, Float)) {
+			// Line hover values are interpolated floats: round the display to
+			// two decimals (trailing zeros stripped), like the old hover box,
+			// instead of printing the full binary float expansion.
+			return Utils.floatToStringPrecision(v, 2);
 		}
 		return Std.string(v);
 	}

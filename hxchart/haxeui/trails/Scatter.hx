@@ -133,9 +133,10 @@ class Scatter<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 	/**
 	 * Line hover: the closest segment within the pick radius. The records
 	 * outside the zoomed domain carry their extrapolated coords, so segments
-	 * touching the plot boundary stay pickable; the reported values are the
-	 * nearest vertex's actual typed values and the anchor stays interpolated
-	 * (for the drop line).
+	 * touching the plot boundary stay pickable; the reported values are
+	 * interpolated at the anchor position on the segment (categorical axes
+	 * keep the nearer record's value) and `pointIndex` stays the nearest
+	 * vertex, while the anchor itself stays interpolated (for the drop line).
 	 */
 	function pickLine(local:hxchart.core.utils.Point):Null<PickResult<Tx, Ty>> {
 		final coordSystem = {
@@ -173,7 +174,8 @@ class Scatter<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 					pointIndex: vertexIndex,
 					groupIndex: i,
 					group: TrailStyleTools.groupNameFor(chartInfo.style.groups, i),
-					values: {x: vertex.values.x, y: vertex.values.y},
+					values: scatterCalc.interpolateValues(group[j - 1], group[j], t),
+					interpolated: true,
 					color: vertex.color,
 					alpha: 0.5,
 					size: vertex.size,
