@@ -32,6 +32,9 @@ class Bar<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 	public var hiddenGroups:Map<String, Bool>;
 	public var axisID:String;
 
+	/** Element currently hovered (set by the chart's InteractionManager). */
+	public var hoveredPick:Null<PickResult<Tx, Ty>>;
+
 	public var barCalc:BarCalc<Tx, Ty>;
 
 	public function new(trailInfo:TrailInfo<Tx, Ty>, axes:Axis, parent:Absolute, id:String, axisID:String, coordSystem:CoordinateSystem) {
@@ -84,7 +87,7 @@ class Bar<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 	}
 
 	public function setHovered(pick:Null<PickResult<Tx, Ty>>):Void {
-		// No hover highlight yet.
+		hoveredPick = pick;
 	}
 
 	public function buildEventObject(pick:PickResult<Tx, Ty>):EventObject {
@@ -121,15 +124,22 @@ class Bar<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 			if (isGroupHidden(i)) {
 				continue;
 			}
-			for (dataRec in group) {
+			for (j => dataRec in group) {
 				if (!dataRec.allowed) {
 					continue;
 				}
 				var coord = ConvertCoords.convertFromCore(barCalc.coordSystem, coordSystem, dataRec.coord);
 				var width = ConvertCoords.convertSize(barCalc.coordSystem.start.x, barCalc.coordSystem.end.x, coordSystem.width, dataRec.width);
 				var height = ConvertCoords.convertSize(barCalc.coordSystem.start.y, barCalc.coordSystem.end.y, coordSystem.height, dataRec.height);
-				dataCanvas.componentGraphics.fillStyle(dataRec.color, dataRec.alpha);
-				dataCanvas.componentGraphics.strokeStyle(dataRec.borderColor, dataRec.borderWidth, dataRec.borderAlpha);
+				// Hover highlight: a thicker outline in the bar's fill color and
+				// a slightly brighter fill; everything else draws as usual.
+				if (hoveredPick != null && hoveredPick.groupIndex == i && hoveredPick.pointIndex == j) {
+					dataCanvas.componentGraphics.strokeStyle(dataRec.color, (dataRec.borderWidth != null ? dataRec.borderWidth : 1) + 2, 0.9);
+					dataCanvas.componentGraphics.fillStyle(dataRec.color, Math.min(dataRec.alpha + 0.25, 1.0));
+				} else {
+					dataCanvas.componentGraphics.fillStyle(dataRec.color, dataRec.alpha);
+					dataCanvas.componentGraphics.strokeStyle(dataRec.borderColor, dataRec.borderWidth, dataRec.borderAlpha);
+				}
 				if (dataRec.values.x is Float) {
 					dataCanvas.componentGraphics.rectangle(coord.x - width, coord.y - height, width, height);
 				} else {

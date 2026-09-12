@@ -33,6 +33,14 @@ class Pie<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 	public var hiddenGroups:Map<String, Bool>;
 	public var axisID:String;
 
+	/** Element currently hovered (set by the chart's InteractionManager). */
+	public var hoveredPick:Null<PickResult<Tx, Ty>>;
+
+	/** Fraction of the canvas half-size kept as breathing room around the pie. */
+	public static inline final PIE_PADDING:Float = 0.9;
+	/** How far the hovered slice pops out, in canvas pixels. */
+	public static inline final POP_PX:Float = 6;
+
 	public var pieCalc:PieCalc<Tx, Ty>;
     public function new(trailInfo:TrailInfo<Tx, Ty>, parent:Absolute, id:String, coordSystem:CoordinateSystem) {
 		pieCalc = new PieCalc(trailInfo, coordSystem);
@@ -76,20 +84,21 @@ class Pie<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 
 	public function pick(local:hxchart.core.utils.Point, core:hxchart.core.utils.Point, corePerPixel:Float):Null<PickResult<Tx, Ty>> {
 		// The rendered pie is a circle at the canvas center with radius
-		// min(width, height) / 2, so the hit test runs in canvas space (the
-		// core-space pick would be an ellipse on non-square canvases).
+		// min(width, height) / 2 shrunk by PIE_PADDING, so the hit test runs in
+		// canvas space (the core-space pick would be an ellipse on non-square
+		// canvases).
 		if (parent.width <= 0 || parent.height <= 0) {
 			return null;
 		}
 		final cx = parent.width / 2;
 		final cy = parent.height / 2;
-		final radius = Math.min(parent.width, parent.height) / 2;
+		final radius = pieRadius();
 		final dx = local.x - cx;
 		final dy = local.y - cy;
 		if (dx * dx + dy * dy > radius * radius) {
 			return null;
 		}
-		var angle = Math.atan2(-dy, dx) * 180 / Math.PI; // core-style ccw: canvas y is flipped
+		var angle = Math.atan2(dy, dx) * 180 / Math.PI; // the drawn wedges sweep clockwise from 3 o'clock (canvas y points down)
 		if (angle < 0) {
 			angle += 360;
 		}
@@ -121,7 +130,17 @@ class Pie<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 	}
 
 	public function setHovered(pick:Null<PickResult<Tx, Ty>>):Void {
-		// No hover highlight yet.
+		hoveredPick = pick;
+	}
+
+	/** The canvas-space pie center (slice anchors and hit tests share it). */
+	function pieCenter():hxchart.core.utils.Point {
+		return new hxchart.core.utils.Point(parent.width / 2, parent.height / 2);
+	}
+
+	/** The drawn pie radius: the canvas half-size with breathing room. */
+	function pieRadius():Float {
+		return Math.min(parent.width, parent.height) / 2 * PIE_PADDING;
 	}
 
 	public function buildEventObject(pick:PickResult<Tx, Ty>):EventObject {
@@ -142,35 +161,46 @@ class Pie<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 	}
 
     public function render(style:TrailStyle):Void {
-        var center:hxchart.core.utils.Point = new hxchart.core.utils.Point(parent.width / 2, parent.height / 2);
-        var radius = Math.min(parent.width, parent.height) / 2;
+        var center = pieCenter();
+        var radius = pieRadius();
 
 		dataCanvas.componentGraphics.clear();
 		for (i => group in pieCalc.dataByGroup) {
 			if (isGroupHidden(i)) {
 				continue;
 			}
-			for (dataPoint in group) {
+			for (j => dataPoint in group) {
 				if (!dataPoint.allowed) {
 					continue;
 				}
-                dataCanvas.componentGraphics.fillStyle(dataPoint.color, dataPoint.alpha);
+				// Hover highlight: the slice pops out along its mid angle and
+				// its fill brightens; the pop direction follows the drawn
+				// wedge convention (canvas y points down, wedges sweep
+				// clockwise from 3 o'clock — see pick()).
+				var wedgeCenter = center;
+				var fillAlpha = dataPoint.alpha;
+				if (hoveredPick != null && hoveredPick.groupIndex == i && hoveredPick.pointIndex == j) {
+					final mid = (dataPoint.startAngle + dataPoint.endAngle) / 2 * Math.PI / 180;
+					wedgeCenter = new hxchart.core.utils.Point(center.x + Math.cos(mid) * POP_PX, center.y + Math.sin(mid) * POP_PX);
+					fillAlpha = Math.min(dataPoint.alpha + 0.25, 1.0);
+				}
+                dataCanvas.componentGraphics.fillStyle(dataPoint.color, fillAlpha);
 				dataCanvas.componentGraphics.strokeStyle(dataPoint.borderColor, dataPoint.borderThickness, dataPoint.borderAlpha);
                 #if !(haxeui_heaps)
 				dataCanvas.componentGraphics.beginPath();
 				#end
-				dataCanvas.componentGraphics.moveTo(center.x, center.y);
+				dataCanvas.componentGraphics.moveTo(wedgeCenter.x, wedgeCenter.y);
 
                 // The arc geometry (anchors + cubic control points) comes from the
                 // shared Trigonometry calculation, positioned for this canvas.
-                var segments = Trigonometry.calculateArc(dataPoint.startAngle, dataPoint.endAngle, center, radius);
+                var segments = Trigonometry.calculateArc(dataPoint.startAngle, dataPoint.endAngle, wedgeCenter, radius);
 				for (segment in segments) {
 					dataCanvas.componentGraphics.lineTo(segment.anchor1.x, segment.anchor1.y);
 					dataCanvas.componentGraphics.cubicCurveTo(segment.control1.x, segment.control1.y, segment.control2.x, segment.control2.y, segment.anchor2.x,
 						segment.anchor2.y);
 				}
 
-				dataCanvas.componentGraphics.lineTo(center.x, center.y);
+				dataCanvas.componentGraphics.lineTo(wedgeCenter.x, wedgeCenter.y);
                 #if !(haxeui_heaps)
                 dataCanvas.componentGraphics.closePath();
                 #end

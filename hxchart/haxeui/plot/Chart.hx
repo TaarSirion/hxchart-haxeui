@@ -5,7 +5,10 @@ import hxchart.haxeui.trails.TrailRenderer;
 import hxchart.haxeui.trails.Bar;
 import hxchart.core.coordinates.CoordinateSystem;
 import haxe.ui.core.Component;
+import haxe.ui.components.Label;
 import haxe.ui.styles.StyleSheet;
+import haxe.ui.styles.elements.Directive;
+import haxe.ui.styles.elements.RuleElement;
 import haxe.ui.containers.HBox;
 import haxe.ui.containers.VBox;
 import hxchart.core.chart.Invalidation;
@@ -83,6 +86,8 @@ class Chart<Tx, Ty> extends Component {
 	public var pendingPairRebuilds:Array<String> = [];
 	/** Tick infos as normalized from the spec, before any zoom application. */
 	var originalTickInfos:Map<String, TickInfo> = [];
+	/** Tick margins as normalized from the spec (before auto-gutter growth). */
+	var originalTickMargins:Map<String, Float> = [];
 	/** Per-trail pending invalidation flags, aligned with `trails`. */
 	public var trailInvalidations:Array<Null<Invalidation>> = [];
 
@@ -157,6 +162,7 @@ class Chart<Tx, Ty> extends Component {
 		for (info in trailInfos) {
 			for (axisInfo in info.axisInfo) {
 				originalTickInfos.set(axisInfo.id, axisInfo.tickInfo);
+				originalTickMargins.set(axisInfo.id, axisInfo.tickMargin);
 			}
 		}
 		applyZoomDomains(DomainEvent.ZoomDomain);
@@ -188,9 +194,11 @@ class Chart<Tx, Ty> extends Component {
 		trailInvalidations = [for (info in normalized.trails) null];
 		// Zoom state lives on the chart and survives spec updates.
 		originalTickInfos = [];
+		originalTickMargins = [];
 		for (info in trailInfos) {
 			for (axisInfo in info.axisInfo) {
 				originalTickInfos.set(axisInfo.id, axisInfo.tickInfo);
+				originalTickMargins.set(axisInfo.id, axisInfo.tickMargin);
 			}
 		}
 		applyZoomDomains(DomainEvent.ZoomDomain);
@@ -198,7 +206,7 @@ class Chart<Tx, Ty> extends Component {
 		chartBody = new Absolute();
 		chartBody.percentWidth = 100;
 		chartBody.percentHeight = 100;
-		setLegend(normalized.layout != null ? normalized.layout.legend : null);
+		setLegend(normalized.layout != null ? normalized.layout.legend : null, normalized.layout);
 		buildLegendNodes();
 	}
 
@@ -286,9 +294,10 @@ class Chart<Tx, Ty> extends Component {
 			return false;
 		}
 		if (la == null) {
-			return true;
+			return sameTitle(a.title, b.title) && sameTitle(a.subTitle, b.subTitle);
 		}
-		return la.useLegend == lb.useLegend && la.position == lb.position && sameTitle(la.title, lb.title);
+		return la.useLegend == lb.useLegend && la.position == lb.position && sameTitle(la.title, lb.title)
+			&& sameTitle(a.title, b.title) && sameTitle(a.subTitle, b.subTitle);
 	}
 
 	static function sameTitle(a:Null<{text:String}>, b:Null<{text:String}>):Bool {
@@ -301,7 +310,7 @@ class Chart<Tx, Ty> extends Component {
 		return a.text == b.text;
 	}
 
-	private function setLegend(legendInfo:Null<LegendInfo>, ?styleSheet:StyleSheet) {
+	private function setLegend(legendInfo:Null<LegendInfo>, ?layout:LayoutSpec, ?styleSheet:StyleSheet) {
 		if (legendInfo == null) {
 			legendInfo = {
 				useLegend: false
@@ -318,39 +327,89 @@ class Chart<Tx, Ty> extends Component {
 					hbox.percentHeight = 100;
 					hbox.addComponent(legend);
 					hbox.addComponent(chartBody);
-					addComponent(hbox);
+					addChartContent(hbox, layout);
 				case right:
 					var hbox = new HBox();
 					hbox.percentWidth = 100;
 					hbox.percentHeight = 100;
 					hbox.addComponent(chartBody);
 					hbox.addComponent(legend);
-					addComponent(hbox);
+					addChartContent(hbox, layout);
 				case top:
 					var vbox = new VBox();
 					vbox.percentWidth = 100;
 					vbox.percentHeight = 100;
 					vbox.addComponent(legend);
 					vbox.addComponent(chartBody);
-					addComponent(vbox);
+					addChartContent(vbox, layout);
 				case bottom:
 					var vbox = new VBox();
 					vbox.percentWidth = 100;
 					vbox.percentHeight = 100;
 					vbox.addComponent(chartBody);
 					vbox.addComponent(legend);
-					addComponent(vbox);
+					addChartContent(vbox, layout);
 				case Point(x, y, vertical):
 					chartBody.percentHeight = 100;
 					chartBody.percentWidth = 100;
 					legend.left = x;
 					legend.top = y;
-					addComponent(chartBody);
+					addChartContent(chartBody, layout);
 					addComponent(legend);
 			}
 		} else {
-			addComponent(chartBody);
+			addChartContent(chartBody, layout);
 		}
+	}
+
+	/**
+	 * Adds the chart's root content, wrapped below the chart title/subtitle
+	 * when the layout declares one (title labels sit top-center above it).
+	 */
+	function addChartContent(content:Component, layout:Null<LayoutSpec>):Void {
+		final title = layout != null ? layout.title : null;
+		final subTitle = layout != null ? layout.subTitle : null;
+		if ((title == null || title.text == null) && (subTitle == null || subTitle.text == null)) {
+			addComponent(content);
+			return;
+		}
+		final box = new VBox();
+		box.percentWidth = 100;
+		box.percentHeight = 100;
+		if (title != null && title.text != null) {
+			final label = new Label();
+			label.text = title.text;
+			label.addClass("chart-title");
+			label.percentWidth = 100;
+			label.styleSheet = chartTitleStyleSheet();
+			box.addComponent(label);
+		}
+		if (subTitle != null && subTitle.text != null) {
+			final label = new Label();
+			label.text = subTitle.text;
+			label.addClass("chart-subtitle");
+			label.percentWidth = 100;
+			label.styleSheet = chartTitleStyleSheet();
+			box.addComponent(label);
+		}
+		box.addComponent(content);
+		addComponent(box);
+	}
+
+	/** Default styles for the chart title labels (independent of user sheets). */
+	static function chartTitleStyleSheet():StyleSheet {
+		final sheet = new StyleSheet();
+		sheet.addRule(new RuleElement(".chart-title", [
+			new Directive("text-align", VString("center")),
+			new Directive("font-size", VDimension(PX(20))),
+			new Directive("color", VColor(0x000000))
+		]));
+		sheet.addRule(new RuleElement(".chart-subtitle", [
+			new Directive("text-align", VString("center")),
+			new Directive("font-size", VDimension(PX(15))),
+			new Directive("color", VColor(0x000000))
+		]));
+		return sheet;
 	}
 
 	static function setLegendNodeDimmed(node:hxchart.haxeui.legend.LegendNode, dimmed:Bool, originalColor:Int):Void {
@@ -417,6 +476,11 @@ class Chart<Tx, Ty> extends Component {
 			if (zoomDomains.exists(axisId)) {
 				zoomDomains.remove(axisId);
 				applyZoomDomains(event);
+				// The domain is back at the default, but the axis' tick info is
+				// still the last zoomed domain's (applyZoomDomains only acts on
+				// axes with entries left): restore the original tick info so
+				// the default view keeps its original tick layout.
+				restoreOriginalTickInfo(axisId);
 				markPairRebuildsFor(axisId);
 				invalidateComponentData();
 			}
@@ -440,19 +504,56 @@ class Chart<Tx, Ty> extends Component {
 		}
 	}
 
-	/** Restores the normalized domains and rebuilds the affected axis pairs. */
-	public function resetZoom():Void {
-		final hadZoom = zoomDomains.keys().hasNext();
-		zoomDomains = [];
+	/**
+	 * Restores the original (normalized) tick info and tick margin of one axis
+	 * across every trail that references it, so the default view keeps the
+	 * creation-time layout (the auto-gutter's only-grow margin would otherwise
+	 * keep any growth from the zoomed session).
+	 */
+	function restoreOriginalTickInfo(axisId:String):Void {
+		final original = originalTickInfos.get(axisId);
+		final originalMargin = originalTickMargins.get(axisId);
+		if (original == null) {
+			return;
+		}
 		for (info in trailInfos) {
 			for (axisInfo in info.axisInfo) {
-				final original = originalTickInfos.get(axisInfo.id);
-				if (original != null) {
+				if (axisInfo.id == axisId) {
 					axisInfo.tickInfo = original;
+					if (originalMargin != null) {
+						axisInfo.tickMargin = originalMargin;
+					}
 				}
 			}
 		}
-		if (hadZoom) {
+	}
+
+	/** Restores the normalized domains and rebuilds the affected axis pairs. */
+	public function resetZoom():Void {
+		// A tick info can be stale while the zoom entry is already gone (the
+		// setZoomDomain no-op drop did this before it restored the original):
+		// rebuild whenever anything actually differs, not only on hadZoom. The
+		// auto-grown tick margins are restored too, so the reset view always
+		// matches the creation-time layout.
+		var changed = false;
+		for (info in trailInfos) {
+			for (axisInfo in info.axisInfo) {
+				final original = originalTickInfos.get(axisInfo.id);
+				final originalMargin = originalTickMargins.get(axisInfo.id);
+				if (original != null && (axisInfo.tickInfo != original || axisInfo.tickMargin != originalMargin)) {
+					changed = true;
+				}
+				if (original != null) {
+					axisInfo.tickInfo = original;
+				}
+				if (originalMargin != null) {
+					axisInfo.tickMargin = originalMargin;
+				}
+			}
+		}
+		final hadZoom = zoomDomains.keys().hasNext();
+		zoomDomains = [];
+		if (hadZoom || changed) {
 			for (info in trailInfos) {
 				final pairKey = '${info.axisInfo[0].id}|${info.axisInfo[1].id}';
 				if (!pendingPairRebuilds.contains(pairKey)) {
@@ -505,6 +606,8 @@ class Chart<Tx, Ty> extends Component {
 			});
 			if (legendToggle) {
 				final nodeColor = palette[i];
+				// Toggle targets invite clicking.
+				node.customStyle.cursor = "pointer";
 				setLegendNodeDimmed(node, hiddenGroups.exists(group), nodeColor);
 				node.registerEvent(MouseEvent.MOUSE_UP, function(e) {
 					toggleGroup(group);
@@ -607,11 +710,15 @@ class Builder extends CompositeBuilder {
 			}
 			// Chart-level layout dirt applies to every trail, even one without
 			// pending marks of its own — otherwise a trail that rendered before
-			// its canvas was laid out (zero size) never redraws.
+			// its canvas was laid out (zero size) never redraws. Chart-level
+			// axes dirt (auto-grown tick margins) re-positions every trail.
 			final pending = _chart.trailInvalidations[i];
 			final flags = pending != null ? pending.copy() : new Invalidation();
 			if (chartFlags.layout) {
 				flags.mark(InvalidationFlag.Layout);
+			}
+			if (chartFlags.axes) {
+				flags.mark(InvalidationFlag.Axes);
 			}
 			if (flags.any()) {
 				renderer.refresh(flags);
@@ -693,7 +800,11 @@ class Builder extends CompositeBuilder {
 		axis.percentHeight = 100;
 		axis.percentWidth = 100;
 		_chart.axes.set(pairKey, axis);
-		_chart.chartBody.addComponent(axis);
+		// Axes stay at the bottom of the body's child order, so their
+		// gridlines and axis line sit under the trail canvases after every
+		// rebuild (a plain addComponent would paint them over the data).
+		_chart.chartBody.addComponentAt(axis, 0);
+		wireAxisGeometry(axis);
 		for (i => info in _chart.trailInfos) {
 			if (pairKeyFor(info) != pairKey) {
 				continue;
@@ -749,6 +860,21 @@ class Builder extends CompositeBuilder {
 		axis.percentHeight = 100;
 		axis.percentWidth = 100;
 		_chart.axes.set(pairKey, axis);
-		_chart.chartBody.addComponent(axis);
+		// Bottom of the child order: gridlines and the axis line stay under
+		// the trail canvases (see rebuildPair).
+		_chart.chartBody.addComponentAt(axis, 0);
+		wireAxisGeometry(axis);
+	}
+
+	/** Auto-grown tick margins move the ticks: trails must re-position. */
+	function wireAxisGeometry(axis:Axis):Void {
+		axis.onGeometryChanged = () -> {
+			// The tick margin change moves ticks and the plot rect in core
+			// space: trails must re-run positionData (the Axes flag), not just
+			// re-render — a render-only pass would draw the polylines from the
+			// stale coordinates and clip them at the new plot rect.
+			_chart.invalidation.mark(InvalidationFlag.Axes);
+			_chart.invalidateComponentData();
+		};
 	}
 }

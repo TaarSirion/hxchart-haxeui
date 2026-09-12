@@ -55,6 +55,8 @@ class InteractionManager {
 	static inline final LINE_PICK_RADIUS:Float = 5;
 	static inline final ZOOM_STEP:Float = 1.15;
 	static inline final DOUBLE_CLICK_MS:Float = 350;
+	/** How far zoom/pan may go past the original domain (fraction of its span). */
+	static inline final ZOOM_OVERSHOOT:Float = 0.05;
 
 	public function new(chart:Chart<Dynamic, Dynamic>, bus:EventBus<Dynamic, Dynamic>, interactions:Array<InteractionSpec>) {
 		this.chart = chart;
@@ -77,6 +79,8 @@ class InteractionManager {
 		chart.registerEvent(MouseEvent.MOUSE_UP, onMouseClick);
 		if (zoomEnabled) {
 			chart.registerEvent(MouseEvent.MOUSE_DOWN, onMouseDown);
+			// The body invites panning (grab), the drag communicates it.
+			chart.chartBody.customStyle.cursor = "grab";
 			#if haxeui_html5
 			// haxeui's own wheel mapping clamps the delta to ±1 and mixes sign
 			// conventions per browser; a raw DOM listener provides the real
@@ -165,6 +169,8 @@ class InteractionManager {
 		final wasDrag = dragging && dragMoved;
 		dragging = false;
 		dragMoved = false;
+		// The drag is over: back to the panning invitation.
+		chart.chartBody.customStyle.cursor = "grab";
 		// A pan-drag release does not count as a click, so it cannot arm the
 		// double-click detector.
 		if (wasDrag) {
@@ -200,6 +206,7 @@ class InteractionManager {
 		dragStartLocal = chartBodyLocal(e);
 		dragStartDomains = [];
 		dragStartCores = [];
+		chart.chartBody.customStyle.cursor = "grabbing";
 		for (axisInfo in zoomableAxes()) {
 			dragStartDomains.set(axisInfo.id, domainOf(axisInfo));
 			dragStartCores.set(axisInfo.id, toCore(dragStartLocal));
@@ -235,12 +242,12 @@ class InteractionManager {
 			}
 			final anchor = valueAt(axisInfo, local);
 			final zoomed = ZoomTools.newDomain(domain.min, domain.max, anchor, factor);
-			// Rule 1: bounded by the original domain.
+			// Rule 1: bounded by the original domain plus a small overshoot.
 			final original = chart.originalDomainOf(axisInfo.id);
 			if (original == null) {
 				continue;
 			}
-			final clamped = ZoomTools.clampZoom(zoomed.min, zoomed.max, original.min, original.max, minSpan);
+			final clamped = ZoomTools.clampZoom(zoomed.min, zoomed.max, original.min, original.max, minSpan, ZOOM_OVERSHOOT);
 			// At the limit the clamped domain equals the current one: skip the
 			// rebuild and the event instead of churning.
 			if (clamped.min == domain.min && clamped.max == domain.max) {
@@ -267,12 +274,12 @@ class InteractionManager {
 			}
 			final anchor = valueAt(axisInfo, local);
 			final zoomed = ZoomTools.newDomain(domain.min, domain.max, anchor, factor);
-			// Rule 1: bounded by the original domain.
+			// Rule 1: bounded by the original domain plus a small overshoot.
 			final original = chart.originalDomainOf(axisInfo.id);
 			if (original == null) {
 				continue;
 			}
-			final clamped = ZoomTools.clampZoom(zoomed.min, zoomed.max, original.min, original.max, minSpan);
+			final clamped = ZoomTools.clampZoom(zoomed.min, zoomed.max, original.min, original.max, minSpan, ZOOM_OVERSHOOT);
 			if (clamped.min == domain.min && clamped.max == domain.max) {
 				continue;
 			}
@@ -303,12 +310,13 @@ class InteractionManager {
 			if (coreStart.x != core.x || coreStart.y != core.y) {
 				dragMoved = true;
 			}
-			// Rule 3: the window shifts back inside the original domain.
+			// Rule 3: the window shifts back inside the original domain plus a
+			// small overshoot.
 			final original = chart.originalDomainOf(axisInfo.id);
 			if (original == null) {
 				continue;
 			}
-			final clamped = ZoomTools.clampPan(domain.min, domain.max, original.min, original.max);
+			final clamped = ZoomTools.clampPan(domain.min, domain.max, original.min, original.max, ZOOM_OVERSHOOT);
 			// A pan keeps the tick step of the tick info being panned.
 			chart.setZoomDomain(axisInfo.id, clamped.min, clamped.max, DomainEvent.PanDomain);
 		}
@@ -484,7 +492,28 @@ class InteractionManager {
 			}
 		}
 		return hxchart.haxeui.interaction.Tooltip.defaultContent(formatValue(pick.values.x, dateFormatFor(info, 0), pick.interpolated == true),
-			formatValue(pick.values.y, dateFormatFor(info, 1), pick.interpolated == true), pick.group);
+			formatValue(pick.values.y, dateFormatFor(info, 1), pick.interpolated == true), groupLabelFor(pick, info));
+	}
+
+	/**
+	 * The group label for the tooltip, or null to omit the row: a single
+	 * default-named ("1") grouping carries no information, anything explicit
+	 * (several groups or a user-chosen name) is shown.
+	 */
+	function groupLabelFor(pick:PickResult<Dynamic, Dynamic>, info:hxchart.core.trails.TrailInfo<Dynamic, Dynamic>):Null<String> {
+		if (pick.group == null || pick.group == "") {
+			return null;
+		}
+		if (pick.group == "1" && info != null && info.style != null && info.style.groups != null) {
+			var count = 0;
+			for (_ in info.style.groups) {
+				count++;
+			}
+			if (count <= 1) {
+				return null;
+			}
+		}
+		return pick.group;
 	}
 
 	/**
@@ -546,6 +575,7 @@ class InteractionManager {
 	/** Unregisters all handlers; called by the chart builder on destroy. */
 	public function destroy():Void {
 		dragging = false;
+		chart.chartBody.customStyle.cursor = null;
 		#if haxeui_html5
 		if (wheelListener != null) {
 			chart.element.removeEventListener("wheel", wheelListener);

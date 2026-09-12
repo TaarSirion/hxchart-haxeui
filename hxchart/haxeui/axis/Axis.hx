@@ -38,6 +38,16 @@ class Axis extends Absolute {
 	public final SUBTICKLENGTH:Int = 4;
 	public final TICKFONTSIZE:Int = 10;
 	public final SUBTICKFONTSIZE:Int = 6;
+	/** Color of the gridlines drawn across the plot area. */
+	public final GRIDCOLOR:Int = 0xDDDDDD;
+	/** Upper bound (core units) for the auto-grown tick margin. */
+	public static inline final MAX_TICK_MARGIN:Float = 25;
+
+	/**
+	 * Called when auto-sizing changed the plot geometry (tick margins grown to
+	 * fit the tick labels): trails must re-position against the new plot rect.
+	 */
+	public var onGeometryChanged:Null<Void->Void>;
 
 	/**
 	 * Draw the axis and ticks on the canvas.
@@ -120,6 +130,20 @@ private class Layout extends DefaultLayout {
 
 @:dox(hide) @:noCompletion
 private class Draw extends Behaviour {
+	/**
+	 * Snaps a coordinate to the pixel grid for crisp 1px strokes (a canvas-2d
+	 * stroke at an integer coordinate straddles two physical pixels). Only the
+	 * coordinate PERPENDICULAR to the line direction is snapped: pass x for
+	 * vertical lines, y for horizontal lines. Other backends draw as-is.
+	 */
+	static function crisp(v:Float):Float {
+		#if haxeui_html5
+		return Math.round(v) + 0.5;
+		#else
+		return v;
+		#end
+	}
+
 	public override function call(param:Any = null):Variant {
 		var axis = cast(_component, Axis);
 		var canvas = _component.findComponent(null, Canvas);
@@ -135,8 +159,18 @@ private class Draw extends Behaviour {
 
 		for (i => info in axis.axisCalc.axesInfo) {
 			var start = ConvertCoords.convertFromCore(axis.axisCalc.coordSystem, coordSystem, info.start);
+			// Gridlines sit under the axis line: draw them first, then restore
+			// the axis stroke for the line and ticks.
+			drawGridlines(axis, canvas, coordSystem, i, info);
 			canvas.componentGraphics.strokeStyle(axis.axisColor);
 			var endPoint = ConvertCoords.convertFromCore(axis.axisCalc.coordSystem, coordSystem, info.end);
+			// Snap the axis line to the pixel grid: the axis is perfectly
+			// horizontal or vertical, so one coordinate is shared by both ends.
+			if (Math.abs(start.x - endPoint.x) < 0.01) {
+				endPoint.x = start.x = crisp(start.x);
+			} else {
+				endPoint.y = start.y = crisp(start.y);
+			}
 
 			canvas.componentGraphics.moveTo(start.x, start.y);
 			canvas.componentGraphics.lineTo(endPoint.x, endPoint.y);
@@ -198,12 +232,66 @@ private class Draw extends Behaviour {
 				var middlePoint = new hxchart.core.utils.Point(convertedMiddle.x, convertedMiddle.y);
 				var start = Trigonometry.positionEndpoint(middlePoint, tick.tickRotation, tickLength / 2);
 				var end = Trigonometry.positionEndpoint(middlePoint, tick.tickRotation + 180, tickLength / 2);
+				// Tick lines are perpendicular to their axis: snap the shared
+				// coordinate so the 1px tick stays crisp.
+				if (Math.abs(start.x - end.x) < 0.01) {
+					start.x = end.x = crisp(start.x);
+				} else {
+					start.y = end.y = crisp(start.y);
+				}
 				canvas.componentGraphics.moveTo(start.x, start.y);
 				canvas.componentGraphics.lineTo(end.x, end.y);
 			}
 		}
 
 		return null;
+	}
+
+	/**
+	 * Gridlines across the plot area at each major tick of `info`
+	 * (`gridlines: false` in the axis spec disables them). The span comes from
+	 * the perpendicular axis' plot rect (its tick span), matching the trail
+	 * clipping rect, so the grid never bleeds into the label gutters. Only the
+	 * standard orientations (0/90) draw, arbitrary rotations have no clean
+	 * perpendicular span.
+	 */
+	function drawGridlines(axis:Axis, canvas:Canvas, coordSystem:HaxeUICoords, index:Int, info:AxisInfo):Void {
+		if (info.gridlines == false || (info.rotation != 0 && info.rotation != 90)) {
+			return;
+		}
+		final infos = axis.axisCalc.axesInfo;
+		if (infos.length != 2) {
+			return;
+		}
+		final perp = infos[1 - index];
+		if (perp == null || perp.start == null || perp.length == null) {
+			return;
+		}
+		final low = info.rotation == 0 ? perp.start.y + perp.tickMargin : perp.start.x + perp.tickMargin;
+		final high = low + (perp.length - 2 * perp.tickMargin);
+		canvas.componentGraphics.strokeStyle(axis.GRIDCOLOR, 1, 1);
+		for (tick in axis.axisCalc.ticksPerInfo[index]) {
+			if (tick.hidden || tick.isSub) {
+				continue;
+			}
+			if (info.rotation == 0) {
+				final top = ConvertCoords.convertFromCore(axis.axisCalc.coordSystem, coordSystem,
+					new hxchart.core.utils.Point(tick.middlePos.x, low));
+				final bottom = ConvertCoords.convertFromCore(axis.axisCalc.coordSystem, coordSystem,
+					new hxchart.core.utils.Point(tick.middlePos.x, high));
+				top.x = bottom.x = crisp(top.x);
+				canvas.componentGraphics.moveTo(top.x, top.y);
+				canvas.componentGraphics.lineTo(bottom.x, bottom.y);
+			} else {
+				final left = ConvertCoords.convertFromCore(axis.axisCalc.coordSystem, coordSystem,
+					new hxchart.core.utils.Point(low, tick.middlePos.y));
+				final right = ConvertCoords.convertFromCore(axis.axisCalc.coordSystem, coordSystem,
+					new hxchart.core.utils.Point(high, tick.middlePos.y));
+				left.y = right.y = crisp(left.y);
+				canvas.componentGraphics.moveTo(left.x, left.y);
+				canvas.componentGraphics.lineTo(right.x, right.y);
+			}
+		}
 	}
 
 	function setTitleRotation(title:Label, titleInfo:AxisTitle, rotation:Int) {
@@ -275,25 +363,25 @@ private class AxisBuilder extends CompositeBuilder {
 			addTicksToLayer();
 			_axis.axisCalc.firstGen = false;
 		}
-		var coordSystem = {
-			zero: new Point(0, 0),
-			width: _axis.width,
-			height: _axis.height
-		}
-		var index = 0;
-		for (i => info in _axis.axisCalc.axesInfo) {
-			for (tick in _axis.axisCalc.ticksPerInfo[i]) {
-				var label = cast(_tickLabelLayer.childComponents[0].childComponents[index], Label);
-				positionTickLabel(tick, label, coordSystem);
-				index++;
-			}
-		}
+		positionAllTickLabels();
+		adjustTickMargins();
 		_axis.drawAxis();
 	}
 
 	override function validateComponentLayout():Bool {
 		_tickCanvasLayer.componentGraphics.clear();
-		var coordSystem = {
+		positionAllTickLabels();
+		adjustTickMargins();
+		_axis.drawAxis();
+		return super.validateComponentLayout();
+	}
+
+	/**
+	 * Positions every tick label once, in the flat order the labels were added
+	 * (ticks of the first axis info, then the second).
+	 */
+	function positionAllTickLabels():Void {
+		final coordSystem = {
 			zero: new Point(0, 0),
 			width: _axis.width,
 			height: _axis.height
@@ -301,13 +389,79 @@ private class AxisBuilder extends CompositeBuilder {
 		var index = 0;
 		for (i => info in _axis.axisCalc.axesInfo) {
 			for (tick in _axis.axisCalc.ticksPerInfo[i]) {
-				var label = cast(_tickLabelLayer.childComponents[0].childComponents[index], Label);
+				final label = cast(_tickLabelLayer.childComponents[0].childComponents[index], Label);
 				positionTickLabel(tick, label, coordSystem);
 				index++;
 			}
 		}
-		_axis.drawAxis();
-		return super.validateComponentLayout();
+	}
+
+	/**
+	 * Auto-sized label gutters: the band between the plot edge and an axis'
+	 * zero crossing (its `tickMargin` when zero clamps there) must fit the
+	 * perpendicular axis' tick labels. Only grows, never past `MAX_TICK_MARGIN`
+	 * (a transient mis-measurement on a not-yet-sized component must not
+	 * permanently corrupt the layout), and skips components that are not
+	 * meaningfully sized yet. When a margin changed, the core geometry (axis
+	 * start points, zero point, tick positions) is recomputed here and
+	 * `onGeometryChanged` schedules the trail re-positioning.
+	 */
+	function adjustTickMargins():Bool {
+		if (_axis.width < 40 || _axis.height < 40) {
+			return false;
+		}
+		final infos = _axis.axisCalc.axesInfo;
+		if (infos.length != 2 || _axis.axisCalc.zeroPoint == null) {
+			return false;
+		}
+		// The zero-crossing band math below assumes the standard orientations
+		// (one horizontal, one vertical axis); exotic rotations are skipped.
+		final rotations = [infos[0].rotation, infos[1].rotation];
+		if (!(rotations.contains(0) && rotations.contains(90))) {
+			return false;
+		}
+		var changed = false;
+		var index = 0;
+		for (i => info in infos) {
+			final labelSizes = info.rotation == 90; // labels hang sideways: width matters
+			var maxSize = 0.0;
+			for (tick in _axis.axisCalc.ticksPerInfo[i]) {
+				final label = cast(_tickLabelLayer.childComponents[0].childComponents[index], Label);
+				index++;
+				if (label == null || tick.hidden || tick.isSub) {
+					continue;
+				}
+				final display = label.getTextDisplay();
+				maxSize = Math.max(maxSize, labelSizes ? display.textWidth : display.textHeight);
+			}
+			if (maxSize <= 0) {
+				continue;
+			}
+			final other = infos[1 - i];
+			if (other == null || other.start == null || other.length == null) {
+				continue;
+			}
+			// The band is the other axis' zero-crossing offset; a label needs
+			// half the tick, the gap, its size and a little padding. The margin
+			// is capped so a bad measurement can never cramp the plot.
+			final neededPx = _axis.TICKLENGTH / 2 + 8 + maxSize + 4;
+			final otherVertical = other.rotation == 90;
+			final zero = otherVertical ? _axis.axisCalc.zeroPoint.y : _axis.axisCalc.zeroPoint.x;
+			final neededCore = Math.min(neededPx / (otherVertical ? _axis.height : _axis.width) * 100, Axis.MAX_TICK_MARGIN);
+			if (zero < neededCore - 0.25 && other.tickMargin < neededCore) {
+				other.tickMargin = neededCore;
+				changed = true;
+			}
+		}
+		if (changed) {
+			_axis.axisCalc.positionStartPoint();
+			_axis.axisCalc.setTicks(false);
+			positionAllTickLabels();
+			if (_axis.onGeometryChanged != null) {
+				_axis.onGeometryChanged();
+			}
+		}
+		return changed;
 	}
 
 	function setStyleSheet() {
@@ -338,39 +492,45 @@ private class AxisBuilder extends CompositeBuilder {
 		var middlePoint = new hxchart.core.utils.Point(convertedMiddle.x, convertedMiddle.y);
 
 		_label.customStyle.fontSize = tickFontsize;
+		// Center on the measured text, not the component width: a fresh label
+		// reports width 0 until its own layout ran, which pushed every label
+		// half a width to the right on the first paint.
+		final textDisplay = _label.getTextDisplay();
+		final labelWidth = textDisplay.textWidth;
+		final labelHeight = textDisplay.textHeight;
 		switch (_tick.labelPosition) {
 			case S:
 				var labelPoint = Trigonometry.positionEndpoint(middlePoint, 90, tickLength / 2 + labelDistance);
-				_label.left = labelPoint.x - _label.width / 2;
-				_label.top = labelPoint.y - _label.height / 2;
+				_label.left = labelPoint.x - labelWidth / 2;
+				_label.top = labelPoint.y - labelHeight / 2;
 			case N:
 				var labelPoint = Trigonometry.positionEndpoint(middlePoint, 270, tickLength / 2 + labelDistance);
-				_label.left = labelPoint.x - _label.width / 2;
-				_label.top = labelPoint.y + _label.height;
+				_label.left = labelPoint.x - labelWidth / 2;
+				_label.top = labelPoint.y + labelHeight;
 			case E:
 				var labelPoint = Trigonometry.positionEndpoint(middlePoint, 0, tickLength / 2 + labelDistance);
-				_label.left = labelPoint.x + _label.width / 2;
-				_label.top = labelPoint.y - _label.height / 2;
+				_label.left = labelPoint.x + labelWidth / 2;
+				_label.top = labelPoint.y - labelHeight / 2;
 			case W:
 				var labelPoint = Trigonometry.positionEndpoint(middlePoint, 180, tickLength / 2 + labelDistance);
-				_label.left = labelPoint.x - _label.width / 2;
-				_label.top = labelPoint.y - _label.height / 2;
+				_label.left = labelPoint.x - labelWidth / 2;
+				_label.top = labelPoint.y - labelHeight / 2;
 			case NE:
 				var labelPoint = Trigonometry.positionEndpoint(middlePoint, 90, tickLength / 2 + labelDistance);
-				_label.left = labelPoint.x + _label.width / 2;
-				_label.top = labelPoint.y + _label.height;
+				_label.left = labelPoint.x + labelWidth / 2;
+				_label.top = labelPoint.y + labelHeight;
 			case NW:
 				var labelPoint = Trigonometry.positionEndpoint(middlePoint, 90, tickLength / 2 + labelDistance);
-				_label.left = labelPoint.x - _label.width;
-				_label.top = labelPoint.y + _label.height;
+				_label.left = labelPoint.x - labelWidth;
+				_label.top = labelPoint.y + labelHeight;
 			case SE:
 				var labelPoint = Trigonometry.positionEndpoint(middlePoint, 270, tickLength / 2 + labelDistance);
-				_label.left = labelPoint.x + _label.width / 2;
-				_label.top = labelPoint.y - _label.height / 2;
+				_label.left = labelPoint.x + labelWidth / 2;
+				_label.top = labelPoint.y - labelHeight / 2;
 			case SW:
 				var labelPoint = Trigonometry.positionEndpoint(middlePoint, 270, tickLength / 2 + labelDistance);
-				_label.left = labelPoint.x - _label.width;
-				_label.top = labelPoint.y - _label.height / 2;
+				_label.left = labelPoint.x - labelWidth;
+				_label.top = labelPoint.y - labelHeight / 2;
 		}
 		_label.hidden = _tick.hidden;
 	}

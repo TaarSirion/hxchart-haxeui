@@ -215,7 +215,7 @@ class Builder extends CompositeBuilder {
 			new Directive("font-size", VDimension(PX(20))),
 			new Directive("color", VColor(0x000000))
 		]));
-		_legend.styleSheet.addRule(new RuleElement(".legend-subtitle", [
+		_legend.styleSheet.addRule(new RuleElement(".legend-sub-title", [
 			new Directive("text-align", VString("center")),
 			new Directive("font-size", VDimension(PX(17))),
 			new Directive("color", VColor(0x000000))

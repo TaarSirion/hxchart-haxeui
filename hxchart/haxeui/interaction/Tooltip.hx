@@ -77,8 +77,12 @@ class Tooltip extends Box {
 		}
 	}
 
-	/** The default tooltip content: x/y values and the group name. */
-	public static function defaultContent(xValue:String, yValue:String, group:String):Component {
+	/**
+	 * The default tooltip content: x/y values and — when a group name is
+	 * given — the group name. `group` can be null to omit the row entirely
+	 * (single trace without meaningful grouping).
+	 */
+	public static function defaultContent(xValue:String, yValue:String, ?group:String):Component {
 		final container = new VBox();
 		final xLabel = new Label();
 		xLabel.text = "X: " + xValue;
@@ -86,12 +90,14 @@ class Tooltip extends Box {
 		final yLabel = new Label();
 		yLabel.text = "Y: " + yValue;
 		yLabel.addClass("default-hover-text");
-		final groupLabel = new Label();
-		groupLabel.text = "Group: " + group;
-		groupLabel.addClass("default-hover-text");
 		container.addComponent(xLabel);
 		container.addComponent(yLabel);
-		container.addComponent(groupLabel);
+		if (group != null && group != "") {
+			final groupLabel = new Label();
+			groupLabel.text = "Group: " + group;
+			groupLabel.addClass("default-hover-text");
+			container.addComponent(groupLabel);
+		}
 		return container;
 	}
 }

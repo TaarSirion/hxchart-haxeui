@@ -62,15 +62,23 @@ class LegendNode extends HBox {
 
 	public function drawSymbol(symbol:LegendSymbols) {
 		legendCanvas.componentGraphics.clear();
-		legendCanvas.componentGraphics.fillStyle(symbolColor);
+		// Vertical center of the 10px canvas, aligned with the text line when
+		// the font size is known.
+		final centerY = fontSize != null ? (fontSize * 1.25 + 4) / 2 : 5;
 		switch (symbol) {
 			case LegendSymbols.point:
-				legendCanvas.componentGraphics.circle(5, (fontSize * 1.25 + 4) / 2, 3);
-			case LegendSymbols.rectangle:
-				legendCanvas.componentGraphics.rectangle(2, 2, 8, 8);
+				legendCanvas.componentGraphics.fillStyle(symbolColor);
+				legendCanvas.componentGraphics.circle(5, centerY, 3);
 			case LegendSymbols.line:
+				legendCanvas.componentGraphics.strokeStyle(symbolColor, 1, 1);
+				legendCanvas.componentGraphics.moveTo(1, centerY);
+				legendCanvas.componentGraphics.lineTo(9, centerY);
+			case LegendSymbols.rectangle:
+				legendCanvas.componentGraphics.fillStyle(symbolColor);
+				legendCanvas.componentGraphics.rectangle(2, 2, 8, 8);
 			default:
-				legendCanvas.componentGraphics.circle(5, (fontSize * 1.25 + 4) / 2, 3);
+				legendCanvas.componentGraphics.fillStyle(symbolColor);
+				legendCanvas.componentGraphics.circle(5, centerY, 3);
 		}
 	}
 }
