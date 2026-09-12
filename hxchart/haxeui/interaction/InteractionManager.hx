@@ -118,10 +118,18 @@ class InteractionManager {
 	function updateHover(local:Point):Void {
 		final found = pickAt(local);
 		if (found != null) {
+			// Compared before setHovered, which replaces currentPick/currentOwner.
+			final sameElement = currentOwner == found.renderer && pickEquals(currentPick, found.pick);
 			setHovered(found.renderer, found.pick);
 			bus.dispatch(ChartEvent.Hover(found.pick));
 			if (tooltipEnabled) {
-				tooltip.setContent(contentFor(found.renderer, found.pick));
+				// Custom content components can be expensive to build: rebuild
+				// only when the picked element changed — or, for line picks,
+				// when the interpolated anchor moved. The tooltip still follows
+				// the pointer on every move.
+				if (!sameElement) {
+					tooltip.setContent(contentFor(found.renderer, found.pick));
+				}
 				tooltip.showAt(local.x, local.y);
 			}
 		} else {
@@ -452,10 +460,22 @@ class InteractionManager {
 	function contentFor(renderer:TrailRenderer<Dynamic, Dynamic>, pick:PickResult<Dynamic, Dynamic>):Component {
 		final eventObject = renderer.buildEventObject(pick);
 		final info = trailInfoFor(pick.traceId);
-		if (info != null && info.events != null && info.events.onHover != null) {
-			final custom = info.events.onHover(eventObject);
-			if (custom != null && custom.render != null) {
-				final content = custom.render();
+		if (info != null && info.events != null) {
+			// Data-driven content: `onHover` may return an event object carrying
+			// `render`; any other outcome (no hook, no render, non-component
+			// result) keeps the standard content.
+			if (info.events.onHover != null) {
+				final custom = info.events.onHover(eventObject);
+				if (custom != null && custom.render != null) {
+					final content = custom.render();
+					if (content is Component) {
+						return cast content;
+					}
+				}
+			}
+			// Static content: a per-trail custom renderer, independent of the pick.
+			if (info.events.customHoverRender != null) {
+				final content = info.events.customHoverRender();
 				if (content is Component) {
 					return cast content;
 				}
