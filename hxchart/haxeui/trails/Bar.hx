@@ -27,6 +27,9 @@ class Bar<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 	public var axes:Axis;
 
 	public var trailInfo:TrailInfo<Tx, Ty>;
+
+	/** Group names toggled off (legend); renderers skip them in render + pick. */
+	public var hiddenGroups:Map<String, Bool>;
 	public var axisID:String;
 
 	public var barCalc:BarCalc<Tx, Ty>;
@@ -76,7 +79,8 @@ class Bar<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 	}
 
 	public function pick(local:hxchart.core.utils.Point, core:hxchart.core.utils.Point, corePerPixel:Float):Null<PickResult<Tx, Ty>> {
-		return barCalc.pick(core, corePerPixel);
+		final pick = barCalc.pick(core, corePerPixel);
+		return pick != null && isGroupHidden(pick.groupIndex) ? null : pick;
 	}
 
 	public function setHovered(pick:Null<PickResult<Tx, Ty>>):Void {
@@ -113,7 +117,10 @@ class Bar<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 			height: parent.height
 		}
 		dataCanvas.componentGraphics.clear();
-		for (group in barCalc.dataByGroup) {
+		for (i => group in barCalc.dataByGroup) {
+			if (isGroupHidden(i)) {
+				continue;
+			}
 			for (dataRec in group) {
 				if (!dataRec.allowed) {
 					continue;
@@ -135,4 +142,20 @@ class Bar<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 			parent.addComponent(dataCanvas);
 		}
 	};
+
+	function isGroupHidden(groupIndex:Int):Bool {
+		if (hiddenGroups == null || hiddenGroups.keys().hasNext() == false) {
+			return false;
+		}
+		final style = trailInfo.style;
+		if (style == null || style.groups == null) {
+			return false;
+		}
+		for (name => index in style.groups) {
+			if (index == groupIndex && hiddenGroups.exists(name)) {
+				return true;
+			}
+		}
+		return false;
+	}
 }

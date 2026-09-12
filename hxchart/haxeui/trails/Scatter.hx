@@ -1,6 +1,7 @@
 package hxchart.haxeui.trails;
 
 import hxchart.core.utils.Utils;
+import hxchart.core.tickinfo.NumericTickInfo;
 import hxchart.core.coordinates.TrailCalcs;
 import hxchart.core.trails.Scatter.ScatterDataPoint;
 import hxchart.core.events.EventLayer.EventObject;
@@ -45,12 +46,18 @@ class Scatter<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 	/** Alias of `chartInfo`, for the `TrailRenderer` interface. */
 	public var trailInfo:TrailInfo<Tx, Ty>;
 
+	/** Group names toggled off (legend); renderers skip them in render + pick. */
+	public var hiddenGroups:Map<String, Bool>;
+
 	public var colorPalette:Array<Int>;
 
 	public var parent:Absolute;
 
 	/** Element currently hovered (set by the chart's InteractionManager). */
 	public var hoveredPick:Null<PickResult<Tx, Ty>>;
+
+	/** Line hover pick radius in canvas pixels. */
+	public static inline final LINE_PICK_RADIUS:Float = 5;
 
 	var trailIndex:Int;
 
@@ -116,11 +123,20 @@ class Scatter<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 	 */
 	public function pick(local:hxchart.core.utils.Point, core:hxchart.core.utils.Point, corePerPixel:Float):Null<PickResult<Tx, Ty>> {
 		if (chartInfo.type == line) {
-			return pickLine(local);
+			final pick = pickLine(local);
+			return pick != null && isGroupHidden(pick.groupIndex) ? null : pick;
 		}
-		return scatterCalc.pick(core, corePerPixel);
+		final pick = scatterCalc.pick(core, corePerPixel);
+		return pick != null && isGroupHidden(pick.groupIndex) ? null : pick;
 	}
 
+	/**
+	 * Line hover: the closest segment within the pick radius. The records
+	 * outside the zoomed domain carry their extrapolated coords, so segments
+	 * touching the plot boundary stay pickable; the reported values are the
+	 * nearest vertex's actual typed values and the anchor stays interpolated
+	 * (for the drop line).
+	 */
 	function pickLine(local:hxchart.core.utils.Point):Null<PickResult<Tx, Ty>> {
 		final coordSystem = {
 			zero: new Point(0, 0),
@@ -128,8 +144,11 @@ class Scatter<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 			height: parent.height
 		};
 		for (i => group in scatterCalc.dataByGroup) {
+			if (isGroupHidden(i)) {
+				continue;
+			}
 			for (j in 1...group.length) {
-				if (!group[j].allowed || !group[j - 1].allowed) {
+				if (!group[j].allowed && !group[j - 1].allowed) {
 					continue;
 				}
 				final c1 = ConvertCoords.convertFromCore(scatterCalc.coordSystem, coordSystem, group[j - 1].coord);
@@ -145,40 +164,16 @@ class Scatter<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 				if (distSq > LINE_PICK_RADIUS * LINE_PICK_RADIUS) {
 					continue;
 				}
-				// The anchor stays interpolated (for the drop line); the values
-				// are interpolated too, in the axis-appropriate type: numeric
-				// axes yield Float, date axes Date, categorical axes fall back
-				// to the nearest vertex's value.
 				final vertexIndex = t > 0.5 ? j : j - 1;
 				final vertex = group[vertexIndex];
 				final coreAnchor = new hxchart.core.utils.Point(group[j - 1].coord.x + t * (group[j].coord.x - group[j - 1].coord.x),
 					group[j - 1].coord.y + t * (group[j].coord.y - group[j - 1].coord.y));
-				final xRaw:Any = switch (axes.axisCalc.axesInfo[0].type) {
-					case linear:
-						TrailCalcs.transformValueBetweenTicks(cast group[j - 1].values.x, cast group[j].values.x, px, c1.x, c2.x);
-					case date:
-						Date.fromTime(TrailCalcs.transformValueBetweenTicks(cast(group[j - 1].values.x, Date).getTime(),
-							cast(group[j].values.x, Date).getTime(), px, c1.x, c2.x));
-					case categorical:
-						vertex.values.x;
-				};
-				final yRaw:Any = switch (axes.axisCalc.axesInfo[1].type) {
-					case linear:
-						TrailCalcs.transformValueBetweenTicks(cast group[j - 1].values.y, cast group[j].values.y, py, c1.y, c2.y);
-					case date:
-						Date.fromTime(TrailCalcs.transformValueBetweenTicks(cast(group[j - 1].values.y, Date).getTime(),
-							cast(group[j].values.y, Date).getTime(), py, c1.y, c2.y));
-					case categorical:
-						vertex.values.y;
-				};
-				final xValue:Tx = cast xRaw;
-				final yValue:Ty = cast yRaw;
 				return {
 					traceId: chartInfo.id,
 					pointIndex: vertexIndex,
 					groupIndex: i,
 					group: TrailStyleTools.groupNameFor(chartInfo.style.groups, i),
-					values: {x: xValue, y: yValue},
+					values: {x: vertex.values.x, y: vertex.values.y},
 					color: vertex.color,
 					alpha: 0.5,
 					size: vertex.size,
@@ -190,9 +185,6 @@ class Scatter<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 		return null;
 	}
 
-	/**
-	 * Sets the hovered element; the next line render draws the drop line.
-	 */
 	public function setHovered(pick:Null<PickResult<Tx, Ty>>):Void {
 		hoveredPick = pick;
 	}
@@ -214,9 +206,6 @@ class Scatter<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 		};
 	}
 
-	/** Pixel threshold for line hovers. */
-	public static inline final LINE_PICK_RADIUS:Float = 5;
-
 	public function render(style:TrailStyle) {
 		renderPoints(style);
 		final canvasComponent = parent.findComponent(id);
@@ -226,61 +215,99 @@ class Scatter<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 	}
 
 	function renderPoints(style:TrailStyle) {
-		final coordSystem = {
+		var coordSystem = {
 			zero: new Point(0, 0),
 			width: parent.width,
 			height: parent.height
 		};
 		dataCanvas.componentGraphics.clear();
 		if (chartInfo.type == line) {
+			// The plot rect in core space (the tick span per axis): the line
+			// polyline is clipped against it, so segments leaving the zoomed
+			// domain visually continue in their direction instead of being
+			// cut off.
+			// The clip rect is the DOMAIN rect (the tick span per axis), not
+			// the first/last tick positions: the ticks are interior grid points,
+			// so clipping at them would cut the line short of the plot edge.
+			final xInfo = axes.axisCalc.axesInfo[0];
+			final yInfo = axes.axisCalc.axesInfo[1];
+			final rectXMin = xInfo.start.x + xInfo.tickMargin;
+			final rectXMax = rectXMin + (xInfo.length - 2 * xInfo.tickMargin);
+			final rectYMin = yInfo.start.y + yInfo.tickMargin;
+			final rectYMax = rectYMin + (yInfo.length - 2 * yInfo.tickMargin);
 			for (j => group in scatterCalc.dataByGroup) {
-				final start = ConvertCoords.convertFromCore(scatterCalc.coordSystem, coordSystem, group[0].coord);
-				var last = start;
+				if (isGroupHidden(j)) {
+					continue;
+				}
 				if (style.positionOption == filled) {
 					dataCanvas.componentGraphics.fillStyle(group[0].color, 0.5);
 				} else {
 					dataCanvas.componentGraphics.fillStyle(0x000000, 0);
 				}
 				dataCanvas.componentGraphics.strokeStyle(group[0].color, group[0].size, group[0].alpha);
-				#if !(haxeui_heaps)
-				dataCanvas.componentGraphics.beginPath();
-				#end
-				dataCanvas.componentGraphics.moveTo(last.x, last.y);
+				var prevCore:Null<hxchart.core.utils.Point> = null;
+				var firstCore:Null<hxchart.core.utils.Point> = null;
+				var lastCore:Null<hxchart.core.utils.Point> = null;
 				for (dataPoint in group) {
-					if (!dataPoint.allowed) {
-						continue;
+					final corePt = dataPoint.coord;
+					if (prevCore != null) {
+						final seg = TrailCalcs.clipSegmentToRect(prevCore.x, prevCore.y, corePt.x, corePt.y, rectXMin, rectXMax, rectYMin,
+							rectYMax);
+						// Every visible piece is drawn as its own moveTo/lineTo
+						// pair: consecutive pieces share endpoints, so the line
+						// stays continuous, and the path can never cut across
+						// the plot between them.
+						if (seg != null) {
+							final from = ConvertCoords.convertFromCore(scatterCalc.coordSystem, coordSystem,
+								new hxchart.core.utils.Point(seg.ax, seg.ay));
+							final to = ConvertCoords.convertFromCore(scatterCalc.coordSystem, coordSystem,
+								new hxchart.core.utils.Point(seg.bx, seg.by));
+							dataCanvas.componentGraphics.moveTo(from.x, from.y);
+							dataCanvas.componentGraphics.lineTo(to.x, to.y);
+							if (firstCore == null) {
+								firstCore = new hxchart.core.utils.Point(seg.ax, seg.ay);
+							}
+							lastCore = new hxchart.core.utils.Point(seg.bx, seg.by);
+						}
 					}
-					final coord = ConvertCoords.convertFromCore(scatterCalc.coordSystem, coordSystem, dataPoint.coord);
-					dataCanvas.componentGraphics.lineTo(coord.x, coord.y);
-					last = coord;
+					prevCore = corePt;
 				}
-				if (style.positionOption == filled) {
-					final zeroY = axes.axisCalc.ticksPerInfo[1][axes.axisCalc.axesInfo[1].tickInfo.zeroIndex].middlePos.y;
-					dataCanvas.componentGraphics.lineTo(last.x, zeroY);
-					dataCanvas.componentGraphics.lineTo(start.x, zeroY);
-					dataCanvas.componentGraphics.lineTo(start.x, start.y);
+				if (style.positionOption == filled && firstCore != null && lastCore != null) {
+					// Close the filled area down to the zero line.
+					final zeroY = zeroCoreY();
+					final zr = ConvertCoords.convertFromCore(scatterCalc.coordSystem, coordSystem, new hxchart.core.utils.Point(lastCore.x, zeroY));
+					final zl = ConvertCoords.convertFromCore(scatterCalc.coordSystem, coordSystem, new hxchart.core.utils.Point(firstCore.x, zeroY));
+					final fs = ConvertCoords.convertFromCore(scatterCalc.coordSystem, coordSystem, firstCore);
+					dataCanvas.componentGraphics.lineTo(zr.x, zr.y);
+					dataCanvas.componentGraphics.lineTo(zl.x, zl.y);
+					dataCanvas.componentGraphics.lineTo(fs.x, fs.y);
 					#if !(haxeui_heaps)
 					dataCanvas.componentGraphics.closePath();
 					#end
 				} else if (hoveredPick != null && hoveredPick.groupIndex == j && hoveredPick.corePoint != null) {
-					// Hover highlight: drop line from the interpolated point to the zero axis.
+					// Hover highlight: drop line from the interpolated anchor.
 					final anchor = ConvertCoords.convertFromCore(scatterCalc.coordSystem, coordSystem, hoveredPick.corePoint);
 					final zero = ConvertCoords.convertFromCore(scatterCalc.coordSystem, coordSystem,
-						new hxchart.core.utils.Point(0, axes.axisCalc.ticksPerInfo[1][axes.axisCalc.axesInfo[1].tickInfo.zeroIndex].middlePos.y));
-					dataCanvas.componentGraphics.strokeStyle(hoveredPick.color, hoveredPick.borderThickness != null ? hoveredPick.borderThickness : 1, 0.5);
+						new hxchart.core.utils.Point(0, zeroCoreY()));
+					dataCanvas.componentGraphics.strokeStyle(hoveredPick.color,
+						hoveredPick.borderThickness != null ? hoveredPick.borderThickness : 1, 0.5);
 					dataCanvas.componentGraphics.moveTo(anchor.x, anchor.y);
 					dataCanvas.componentGraphics.lineTo(anchor.x, zero.y);
 				}
 			}
 		} else {
 			for (i => group in scatterCalc.dataByGroup) {
+				if (isGroupHidden(i)) {
+					continue;
+				}
 				for (j => dataPoint in group) {
 					if (!dataPoint.allowed) {
 						continue;
 					}
 					final coord = ConvertCoords.convertFromCore(scatterCalc.coordSystem, coordSystem, dataPoint.coord);
 					if (hoveredPick != null && hoveredPick.groupIndex == i && hoveredPick.pointIndex == j) {
-						dataCanvas.componentGraphics.strokeStyle(hoveredPick.color, hoveredPick.borderThickness != null ? hoveredPick.borderThickness : 1, 0.5);
+						dataCanvas.componentGraphics.strokeStyle(hoveredPick.color,
+							hoveredPick.borderThickness != null ? hoveredPick.borderThickness : 1, 0.5);
 						dataCanvas.componentGraphics.fillStyle(hoveredPick.color, hoveredPick.alpha != null ? hoveredPick.alpha : 0.5);
 					} else {
 						dataCanvas.componentGraphics.strokeStyle(dataPoint.borderColor, dataPoint.borderThickness, dataPoint.borderAlpha);
@@ -292,4 +319,38 @@ class Scatter<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 		}
 	}
 
+	/**
+	 * Core-space y of the zero line on the value axis: the value-fraction of 0,
+	 * clamped into the tick span when zero lies outside the zoomed domain.
+	 * Independent of the tick table, so interior-only tick sets work too.
+	 */
+	function zeroCoreY():Float {
+		final yInfo = axes.axisCalc.axesInfo[1];
+		final tickSpan = yInfo.length - 2 * yInfo.tickMargin;
+		var fraction = 0.0;
+		if (Std.isOfType(yInfo.tickInfo, NumericTickInfo)) {
+			final numeric = cast(yInfo.tickInfo, NumericTickInfo);
+			if (numeric.max != numeric.min) {
+				fraction = (0 - numeric.min) / (numeric.max - numeric.min);
+				fraction = fraction < 0 ? 0 : (fraction > 1 ? 1 : fraction);
+			}
+		}
+		return yInfo.start.y + yInfo.tickMargin + fraction * tickSpan;
+	}
+
+	function isGroupHidden(groupIndex:Int):Bool {
+		if (hiddenGroups == null || hiddenGroups.keys().hasNext() == false) {
+			return false;
+		}
+		final style = trailInfo.style;
+		if (style == null || style.groups == null) {
+			return false;
+		}
+		for (name => index in style.groups) {
+			if (index == groupIndex && hiddenGroups.exists(name)) {
+				return true;
+			}
+		}
+		return false;
+	}
 }

@@ -20,13 +20,20 @@ import hxchart.haxeui.interaction.InteractionManager;
 import haxe.ui.containers.Absolute;
 import hxchart.core.trails.TrailInfo;
 import hxchart.core.legend.LegendInfo;
+import hxchart.core.tickinfo.NumericTickInfo;
+import hxchart.core.tickinfo.DomainEvent;
+import hxchart.core.tickinfo.TickInfo;
 import hxchart.core.spec.ChartSpec;
 import hxchart.core.spec.LayoutSpec;
 import hxchart.core.spec.NormalizedChart;
 import hxchart.core.spec.SpecDiff;
 import hxchart.core.spec.SpecTools;
 import hxchart.core.events.EventBus;
+import hxchart.core.events.ChartEvent;
+import haxe.ui.events.MouseEvent;
 import hxchart.core.spec.InteractionSpec;
+import hxchart.core.tickinfo.TickInfo;
+import haxe.ui.events.MouseEvent;
 
 /**
  * Object for visualising one or multiple plots.
@@ -68,6 +75,14 @@ class Chart<Tx, Ty> extends Component {
 	public var eventBus:EventBus<Tx, Ty> = new EventBus<Tx, Ty>();
 	/** Interaction behaviors requested through the spec. */
 	public var interactions:Array<InteractionSpec> = [];
+	/** Axis domains set through zoom/pan (axis id -> domain); survives updates. */
+	public var zoomDomains:Map<String, {min:Float, max:Float}> = [];
+	/** Group names toggled off through the legend. */
+	public var hiddenGroups:Map<String, Bool> = [];
+	/** Axis pair keys whose axis components need a rebuild (zoom/pan). */
+	public var pendingPairRebuilds:Array<String> = [];
+	/** Tick infos as normalized from the spec, before any zoom application. */
+	var originalTickInfos:Map<String, TickInfo> = [];
 	/** Per-trail pending invalidation flags, aligned with `trails`. */
 	public var trailInvalidations:Array<Null<Invalidation>> = [];
 
@@ -93,7 +108,8 @@ class Chart<Tx, Ty> extends Component {
 	 * derived from data ranges). Layout changes fall back to a full rebuild.
 	 */
 	public function update(spec:ChartSpec<Tx, Ty>):Void {
-		if (!sameLayout(this.spec != null ? this.spec.layout : null, spec.layout)) {
+		if (!sameLayout(this.spec != null ? this.spec.layout : null, spec.layout)
+			|| !sameInteractions(this.spec != null ? this.spec.interactions : null, spec.interactions)) {
 			fullRebuild(spec);
 			return;
 		}
@@ -138,6 +154,12 @@ class Chart<Tx, Ty> extends Component {
 		groupOrder = normalized.groupNames;
 		palette = normalized.palette;
 		interactions = normalized.interactions;
+		for (info in trailInfos) {
+			for (axisInfo in info.axisInfo) {
+				originalTickInfos.set(axisInfo.id, axisInfo.tickInfo);
+			}
+		}
+		applyZoomDomains(DomainEvent.ZoomDomain);
 		if (diff.legend) {
 			invalidation.mark(InvalidationFlag.Legend);
 		}
@@ -164,6 +186,14 @@ class Chart<Tx, Ty> extends Component {
 		palette = normalized.palette;
 		interactions = normalized.interactions;
 		trailInvalidations = [for (info in normalized.trails) null];
+		// Zoom state lives on the chart and survives spec updates.
+		originalTickInfos = [];
+		for (info in trailInfos) {
+			for (axisInfo in info.axisInfo) {
+				originalTickInfos.set(axisInfo.id, axisInfo.tickInfo);
+			}
+		}
+		applyZoomDomains(DomainEvent.ZoomDomain);
 		// The chart body must exist before the legend layout attaches it.
 		chartBody = new Absolute();
 		chartBody.percentWidth = 100;
@@ -195,6 +225,52 @@ class Chart<Tx, Ty> extends Component {
 		legend.removeAllComponents();
 		legend.childNodes = [];
 		buildLegendNodes();
+	}
+
+	/**
+	 * Interaction-relevant comparison: interactions configure the manager once,
+	 * so a change forces a full rebuild.
+	 */
+	static function sameInteractions(a:Array<InteractionSpec>, b:Array<InteractionSpec>):Bool {
+		if (a == null && b == null) {
+			return true;
+		}
+		if (a == null) {
+			a = [Tooltip];
+		}
+		if (b == null) {
+			b = [Tooltip];
+		}
+		if (a.contains(Tooltip) != b.contains(Tooltip) || a.contains(LegendToggle) != b.contains(LegendToggle)) {
+			return false;
+		}
+		final aZoom = zoomAxesOf(a);
+		final bZoom = zoomAxesOf(b);
+		if ((aZoom == null) != (bZoom == null)) {
+			return false;
+		}
+		if (aZoom != null) {
+			if (aZoom.length != bZoom.length) {
+				return false;
+			}
+			for (id in aZoom) {
+				if (!bZoom.contains(id)) {
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
+	static function zoomAxesOf(interactions:Array<InteractionSpec>):Null<Array<String>> {
+		for (interaction in interactions) {
+			switch (interaction) {
+				case Zoom(axes):
+					return axes;
+				case _:
+			}
+		}
+		return null;
 	}
 
 	static function sameLayout(a:Null<LayoutSpec>, b:Null<LayoutSpec>):Bool {
@@ -277,6 +353,131 @@ class Chart<Tx, Ty> extends Component {
 		}
 	}
 
+	static function setLegendNodeDimmed(node:hxchart.haxeui.legend.LegendNode, dimmed:Bool, originalColor:Int):Void {
+		// haxeui 1.7 components have no alpha; dim via the node colors. The
+		// original color is passed in: LegendNode does not keep its `data`
+		// around, so it cannot be read back from the node.
+		final color = dimmed ? 0xAAAAAA : originalColor;
+		node.symbolColor = color;
+		node.textColor = color;
+	}
+
+	/**
+	 * Applies the stored zoom domains to the trail axis infos: zoomed linear
+	 * axes get a fresh tick info for their domain.
+	 */
+	function applyZoomDomains(event:DomainEvent):Void {
+		for (info in trailInfos) {
+			for (axisInfo in info.axisInfo) {
+				final domain = zoomDomains.get(axisInfo.id);
+				if (domain != null && axisInfo.type == linear) {
+					// The min/max tick path forces the range to start at zero,
+					// which breaks zoomed domains; forDomain generates explicit
+					// ticks covering the domain as-is. The event decides the
+					// tick step: a pan keeps the step of the tick info being
+					// panned, a zoom recomputes it from the new span.
+					axisInfo.tickInfo = NumericTickInfo.forDomain(domain.min, domain.max, event,
+						cast(axisInfo.tickInfo, NumericTickInfo));
+				}
+			}
+		}
+	}
+
+	/**
+	 * The domain as normalized from the spec (before any zoom application):
+	 * the floor for zoom-out and the bounds for pan clamping.
+	 */
+	public function originalDomainOf(axisId:String):Null<{min:Float, max:Float}> {
+		final tickInfo = originalTickInfos.get(axisId);
+		if (tickInfo != null && Std.isOfType(tickInfo, NumericTickInfo)) {
+			final numeric = cast(tickInfo, NumericTickInfo);
+			return {min: numeric.min, max: numeric.max};
+		}
+		return null;
+	}
+
+	/**
+	 * Sets the domain of one axis (zoom/pan) and schedules a rebuild of every
+	 * axis pair that references it.
+	 */
+	public function setZoomDomain(axisId:String, min:Float, max:Float, ?event:DomainEvent = DomainEvent.ZoomDomain):Void {
+		// A domain that lands exactly on the original one (the pan/zoom-out
+		// clamp does this at the default zoom) must not store a zoom entry:
+		// forDomain would regenerate the ticks with a different layout than
+		// the original setAxisInfo-generated ones. Drop the entry instead, so
+		// the axis keeps its original ticks and a clamped drag is a pure
+		// no-op.
+		final original = originalDomainOf(axisId);
+		// The clamp arithmetic (origMax - span) carries ~1e-16 float jitter, so
+		// a clamped pan back to the original domain must be recognized with a
+		// relative tolerance - exact equality would store a zoom entry for a
+		// pure no-op and regenerate the ticks from the jittered edges.
+		if (original != null && Math.abs(min - original.min) <= (original.max - original.min) * 1e-9
+			&& Math.abs(max - original.max) <= (original.max - original.min) * 1e-9) {
+			if (zoomDomains.exists(axisId)) {
+				zoomDomains.remove(axisId);
+				applyZoomDomains(event);
+				markPairRebuildsFor(axisId);
+				invalidateComponentData();
+			}
+			return;
+		}
+		zoomDomains.set(axisId, {min: min, max: max});
+		applyZoomDomains(event);
+		markPairRebuildsFor(axisId);
+		invalidateComponentData();
+	}
+
+	function markPairRebuildsFor(axisId:String):Void {
+		for (info in trailInfos) {
+			if (info.axisInfo[0].id != axisId && info.axisInfo[1].id != axisId) {
+				continue;
+			}
+			final pairKey = '${info.axisInfo[0].id}|${info.axisInfo[1].id}';
+			if (!pendingPairRebuilds.contains(pairKey)) {
+				pendingPairRebuilds.push(pairKey);
+			}
+		}
+	}
+
+	/** Restores the normalized domains and rebuilds the affected axis pairs. */
+	public function resetZoom():Void {
+		final hadZoom = zoomDomains.keys().hasNext();
+		zoomDomains = [];
+		for (info in trailInfos) {
+			for (axisInfo in info.axisInfo) {
+				final original = originalTickInfos.get(axisInfo.id);
+				if (original != null) {
+					axisInfo.tickInfo = original;
+				}
+			}
+		}
+		if (hadZoom) {
+			for (info in trailInfos) {
+				final pairKey = '${info.axisInfo[0].id}|${info.axisInfo[1].id}';
+				if (!pendingPairRebuilds.contains(pairKey)) {
+					pendingPairRebuilds.push(pairKey);
+				}
+			}
+			invalidateComponentData();
+		}
+	}
+
+	/**
+	 * Toggles a group's visibility (legend interaction). Renderers consult
+	 * `hiddenGroups` at render/pick time, so no record state changes.
+	 */
+	public function toggleGroup(group:String):Void {
+		if (hiddenGroups.exists(group)) {
+			hiddenGroups.remove(group);
+		} else {
+			hiddenGroups.set(group, true);
+		}
+		eventBus.dispatch(ChartEvent.LegendToggle(group));
+		invalidation.mark(InvalidationFlag.Layout); // render-only broadcast
+		invalidateComponentData();
+	}
+
 	function buildLegendNodes():Void {
 		if (!legendInfo.useLegend) {
 			return;
@@ -290,17 +491,26 @@ class Chart<Tx, Ty> extends Component {
 		}
 		// Iterate the ordered group list — Map iteration order is not
 		// guaranteed to match registry indices, and the palette is index-based.
+		final legendToggle = interactions.contains(LegendToggle);
 		for (i => group in groupOrder) {
 			if (legend.childNodes.contains(group)) {
 				continue;
 			}
-			legend.addNode({
+			final node = legend.addNode({
 				style: {
 					symbol: legendInfo.nodeStyle.symbol,
 					symbolColor: palette[i]
 				},
 				text: group
 			});
+			if (legendToggle) {
+				final nodeColor = palette[i];
+				setLegendNodeDimmed(node, hiddenGroups.exists(group), nodeColor);
+				node.registerEvent(MouseEvent.MOUSE_UP, function(e) {
+					toggleGroup(group);
+					setLegendNodeDimmed(node, hiddenGroups.exists(group), nodeColor);
+				});
+			}
 		}
 	}
 }
@@ -346,15 +556,25 @@ class Builder extends CompositeBuilder {
 	function runCharts():Void {
 		final chartFlags = _chart.invalidation;
 		if (!_chart.isAlive) {
-			if (interaction == null) {
-				interaction = new InteractionManager(_chart, _chart.eventBus, hasTooltip());
+			if (interaction != null) {
+				interaction.destroy();
 			}
+			interaction = new InteractionManager(_chart, _chart.eventBus, _chart.interactions);
 			for (i in 0..._chart.trailInfos.length) {
 				ensureTrail(i);
 			}
 			_chart.isAlive = true;
 			chartFlags.clear();
 			return;
+		}
+
+		// Zoom/pan domain changes: rebuild the affected axis pairs first.
+		if (_chart.pendingPairRebuilds.length > 0) {
+			final pending = _chart.pendingPairRebuilds;
+			_chart.pendingPairRebuilds = [];
+			for (pairKey in pending) {
+				rebuildPair(pairKey);
+			}
 		}
 
 		// Data dirt on axis-bound trails invalidates the derived axis ticks:
@@ -405,10 +625,10 @@ class Builder extends CompositeBuilder {
 
 		pruneAxes();
 		chartFlags.clear();
-	}
-
-	function hasTooltip():Bool {
-		return _chart.interactions != null && _chart.interactions.contains(Tooltip);
+		// The hover state follows the zoomed/rebuilt layout immediately.
+		if (interaction != null) {
+			interaction.refreshHover();
+		}
 	}
 
 	function pairKeyFor(info:TrailInfo<Dynamic, Dynamic>):String {
@@ -438,14 +658,16 @@ class Builder extends CompositeBuilder {
 	function createTrail(i:Int):TrailRenderer<Dynamic, Dynamic> {
 		final info = _chart.trailInfos[i];
 		final pairKey = pairKeyFor(info);
-		switch (info.type) {
+		final renderer:TrailRenderer<Dynamic, Dynamic> = switch (info.type) {
 			case scatter | line:
-				return new Scatter(info, _chart.axes.get(pairKey), _chart.chartBody, info.id, pairKey, _chart.coreCoordinateSystem, i);
+				new Scatter(info, _chart.axes.get(pairKey), _chart.chartBody, info.id, pairKey, _chart.coreCoordinateSystem, i);
 			case bar:
-				return new Bar(info, _chart.axes.get(pairKey), _chart.chartBody, info.id, pairKey, _chart.coreCoordinateSystem);
+				new Bar(info, _chart.axes.get(pairKey), _chart.chartBody, info.id, pairKey, _chart.coreCoordinateSystem);
 			case pie:
-				return new Pie(info, _chart.chartBody, info.id, _chart.coreCoordinateSystem);
-		}
+				new Pie(info, _chart.chartBody, info.id, _chart.coreCoordinateSystem);
+		};
+		renderer.hiddenGroups = _chart.hiddenGroups;
+		return renderer;
 	}
 
 	/**

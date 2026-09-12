@@ -7,6 +7,10 @@ import hxchart.core.chart.Invalidation;
 import hxchart.core.chart.InvalidationFlag;
 import hxchart.core.events.ChartEvent;
 import hxchart.core.events.EventBus;
+import hxchart.core.spec.InteractionSpec;
+import hxchart.core.tickinfo.NumericTickInfo;
+import hxchart.core.tickinfo.DomainEvent;
+import hxchart.core.interaction.ZoomTools;
 import hxchart.core.interaction.PickResult;
 import hxchart.core.utils.Point;
 import hxchart.haxeui.plot.Chart;
@@ -31,13 +35,37 @@ class InteractionManager {
 	var hideTimer:Timer;
 	var currentOwner:TrailRenderer<Dynamic, Dynamic>;
 	var currentPick:Null<PickResult<Dynamic, Dynamic>>;
+
+	var zoomEnabled:Bool = false;
+	var zoomAxes:Null<Array<String>> = null; // null = all axes
+	#if haxeui_html5
+	var wheelListener:Null<(js.html.Event) -> Void>;
+	#end
+	var dragging:Bool = false;
+	var dragMoved:Bool = false;
+	var dragStartLocal:Point;
+	var dragStartDomains:Map<String, {min:Float, max:Float}> = [];
+	var dragStartCores:Map<String, Point> = [];
+	var lastClickTime:Float = 0;
+	var lastClickLocal:Null<Point>;
+	var lastMouse:Null<Point>;
 	static inline final HIDE_DELAY:Int = 5;
 	static inline final LINE_PICK_RADIUS:Float = 5;
+	static inline final ZOOM_STEP:Float = 1.15;
+	static inline final DOUBLE_CLICK_MS:Float = 350;
 
-	public function new(chart:Chart<Dynamic, Dynamic>, bus:EventBus<Dynamic, Dynamic>, tooltipEnabled:Bool) {
+	public function new(chart:Chart<Dynamic, Dynamic>, bus:EventBus<Dynamic, Dynamic>, interactions:Array<InteractionSpec>) {
 		this.chart = chart;
 		this.bus = bus;
-		this.tooltipEnabled = tooltipEnabled;
+		tooltipEnabled = interactions.contains(Tooltip);
+		for (interaction in interactions) {
+			switch (interaction) {
+				case Zoom(axes):
+					zoomEnabled = true;
+					zoomAxes = axes;
+				case _:
+			}
+		}
 		if (tooltipEnabled) {
 			tooltip = new Tooltip();
 			chart.chartBody.addComponent(tooltip);
@@ -45,6 +73,20 @@ class InteractionManager {
 		chart.registerEvent(MouseEvent.MOUSE_MOVE, onMouseMove);
 		chart.registerEvent(MouseEvent.MOUSE_OUT, onMouseOut);
 		chart.registerEvent(MouseEvent.MOUSE_UP, onMouseClick);
+		if (zoomEnabled) {
+			chart.registerEvent(MouseEvent.MOUSE_DOWN, onMouseDown);
+			#if haxeui_html5
+			// haxeui's own wheel mapping clamps the delta to ±1 and mixes sign
+			// conventions per browser; a raw DOM listener provides the real
+			// deltaY and lets us preventDefault over the chart.
+			wheelListener = function(ev:js.html.Event) {
+				onRawWheel(cast(ev, js.html.WheelEvent));
+			};
+			chart.element.addEventListener("wheel", wheelListener);
+			#else
+			chart.registerEvent(MouseEvent.MOUSE_WHEEL, onMouseWheel);
+			#end
+		}
 	}
 
 	function onMouseMove(e:MouseEvent):Void {
@@ -52,6 +94,28 @@ class InteractionManager {
 		// The tooltip is mouse-transparent (pointer-events: none), so every
 		// move updates the hover state; it can never freeze the logic.
 		final local = chartBodyLocal(e);
+		lastMouse = local;
+		if (dragging) {
+			panTo(local);
+			return;
+		}
+		updateHover(local);
+	}
+
+	/**
+	 * Re-evaluates the hover at the last known pointer position: called after
+	 * zoom/pan rebuilds so the highlight and tooltip follow the zoomed state
+	 * without waiting for a mouse move.
+	 */
+	public function refreshHover():Void {
+		if (lastMouse == null || dragging) {
+			return;
+		}
+		stopHideTimer();
+		updateHover(lastMouse);
+	}
+
+	function updateHover(local:Point):Void {
 		final found = pickAt(local);
 		if (found != null) {
 			setHovered(found.renderer, found.pick);
@@ -78,6 +142,8 @@ class InteractionManager {
 		if (inside) {
 			return;
 		}
+		dragging = false;
+		dragMoved = false;
 		setHovered(null, null);
 		bus.dispatch(ChartEvent.Leave);
 		if (tooltipEnabled) {
@@ -86,7 +152,29 @@ class InteractionManager {
 	}
 
 	function onMouseClick(e:MouseEvent):Void {
-		final found = pickAt(chartBodyLocal(e));
+		final wasDrag = dragging && dragMoved;
+		dragging = false;
+		dragMoved = false;
+		// A pan-drag release does not count as a click, so it cannot arm the
+		// double-click detector.
+		if (wasDrag) {
+			return;
+		}
+		// Double-click detection: two releases close together reset the zoomed
+		// domains.
+		final local = chartBodyLocal(e);
+		final now = haxe.Timer.stamp() * 1000;
+		if (lastClickLocal != null && now - lastClickTime <= DOUBLE_CLICK_MS
+			&& Math.abs(local.x - lastClickLocal.x) <= 4 && Math.abs(local.y - lastClickLocal.y) <= 4) {
+			lastClickTime = 0;
+			lastClickLocal = null;
+			resetZoom();
+			return;
+		}
+		lastClickTime = now;
+		lastClickLocal = local;
+
+		final found = pickAt(local);
 		if (found != null) {
 			bus.dispatch(ChartEvent.Click(found.pick));
 			final info = trailInfoFor(found.pick.traceId);
@@ -94,6 +182,193 @@ class InteractionManager {
 				info.events.onClick(found.renderer.buildEventObject(found.pick));
 			}
 		}
+	}
+
+	function onMouseDown(e:MouseEvent):Void {
+		dragging = true;
+		dragMoved = false;
+		dragStartLocal = chartBodyLocal(e);
+		dragStartDomains = [];
+		dragStartCores = [];
+		for (axisInfo in zoomableAxes()) {
+			dragStartDomains.set(axisInfo.id, domainOf(axisInfo));
+			dragStartCores.set(axisInfo.id, toCore(dragStartLocal));
+		}
+	}
+
+	#if haxeui_html5
+	/**
+	 * Raw DOM wheel handler: the standard `deltaY` is unclamped and signed
+	 * (negative = scroll up = zoom in), so the factor can be proportional to
+	 * the actual scroll amount. Zooms around the cursor and prevents the page
+	 * from scrolling while over the chart.
+	 */
+	function onRawWheel(ev:js.html.WheelEvent):Void {
+		if (dragging) {
+			return;
+		}
+		ev.preventDefault();
+		final rect = chart.chartBody.element.getBoundingClientRect();
+		final local = new Point(ev.clientX - rect.left, ev.clientY - rect.top);
+		final modeScale = ev.deltaMode == 1 ? 16.0 : ev.deltaMode == 2 ? 400.0 : 1.0;
+		final factor = Math.exp(ev.deltaY * modeScale * 0.0015);
+		if (factor == 1) {
+			return;
+		}
+		for (axisInfo in zoomableAxes()) {
+			final domain = domainOf(axisInfo);
+			// Rule 2 floor: zoom-in is a no-op at (or below) the minimum span;
+			// zoom-out must still work to escape the floor.
+			final minSpan = zoomMinSpan(axisInfo);
+			if (factor < 1 && domain.max - domain.min <= minSpan) {
+				continue;
+			}
+			final anchor = valueAt(axisInfo, local);
+			final zoomed = ZoomTools.newDomain(domain.min, domain.max, anchor, factor);
+			// Rule 1: bounded by the original domain.
+			final original = chart.originalDomainOf(axisInfo.id);
+			if (original == null) {
+				continue;
+			}
+			final clamped = ZoomTools.clampZoom(zoomed.min, zoomed.max, original.min, original.max, minSpan);
+			// At the limit the clamped domain equals the current one: skip the
+			// rebuild and the event instead of churning.
+			if (clamped.min == domain.min && clamped.max == domain.max) {
+				continue;
+			}
+			chart.setZoomDomain(axisInfo.id, clamped.min, clamped.max);
+			bus.dispatch(ChartEvent.Zoom(axisInfo.id, clamped.min, clamped.max));
+		}
+		refreshHover();
+	}
+	#end
+
+	#if !haxeui_html5
+	function onMouseWheel(e:MouseEvent):Void {
+		// Fallback for backends without a DOM wheel event: haxeui's clamped
+		// delta with the webkit sign convention (positive = scroll up).
+		final local = chartBodyLocal(e);
+		final factor = e.delta > 0 ? 1 / ZOOM_STEP : ZOOM_STEP;
+		for (axisInfo in zoomableAxes()) {
+			final domain = domainOf(axisInfo);
+			final minSpan = zoomMinSpan(axisInfo);
+			if (factor < 1 && domain.max - domain.min <= minSpan) {
+				continue;
+			}
+			final anchor = valueAt(axisInfo, local);
+			final zoomed = ZoomTools.newDomain(domain.min, domain.max, anchor, factor);
+			// Rule 1: bounded by the original domain.
+			final original = chart.originalDomainOf(axisInfo.id);
+			if (original == null) {
+				continue;
+			}
+			final clamped = ZoomTools.clampZoom(zoomed.min, zoomed.max, original.min, original.max, minSpan);
+			if (clamped.min == domain.min && clamped.max == domain.max) {
+				continue;
+			}
+			chart.setZoomDomain(axisInfo.id, clamped.min, clamped.max);
+			bus.dispatch(ChartEvent.Zoom(axisInfo.id, clamped.min, clamped.max));
+		}
+		refreshHover();
+	}
+	#end
+
+	function panTo(local:Point):Void {
+		for (axisInfo in zoomableAxes()) {
+			final start = dragStartDomains.get(axisInfo.id);
+			if (start == null) {
+				continue;
+			}
+			// The pan rate follows the tick span (the domain maps linearly onto
+			// it), so the content moves exactly with the cursor.
+			final tickSpan = axisInfo.length - 2 * axisInfo.tickMargin;
+			if (tickSpan <= 0) {
+				continue;
+			}
+			final core = toCore(local);
+			final coreStart = dragStartCores.get(axisInfo.id);
+			final domain = axisInfo.rotation == 90
+				? ZoomTools.panDomain(start.min, start.max, (coreStart.y - core.y) * (start.max - start.min) / tickSpan)
+				: ZoomTools.panDomain(start.min, start.max, (coreStart.x - core.x) * (start.max - start.min) / tickSpan);
+			if (coreStart.x != core.x || coreStart.y != core.y) {
+				dragMoved = true;
+			}
+			// Rule 3: the window shifts back inside the original domain.
+			final original = chart.originalDomainOf(axisInfo.id);
+			if (original == null) {
+				continue;
+			}
+			final clamped = ZoomTools.clampPan(domain.min, domain.max, original.min, original.max);
+			// A pan keeps the tick step of the tick info being panned.
+			chart.setZoomDomain(axisInfo.id, clamped.min, clamped.max, DomainEvent.PanDomain);
+		}
+	}
+
+	function resetZoom():Void {
+		chart.resetZoom();
+		for (axisInfo in zoomableAxes()) {
+			final domain = domainOf(axisInfo);
+			bus.dispatch(ChartEvent.Zoom(axisInfo.id, domain.min, domain.max));
+		}
+		refreshHover();
+	}
+
+	/** Zoomable linear axes of non-pie trails, filtered by the spec's axis list. */
+	function zoomableAxes():Array<hxchart.core.axis.AxisInfo> {
+		final result:Array<hxchart.core.axis.AxisInfo> = [];
+		for (info in chart.trailInfos) {
+			switch (info.type) {
+				case pie:
+					continue; // pies have no axes to zoom
+				case _:
+			}
+			for (axisInfo in info.axisInfo) {
+				if (axisInfo.type != linear) {
+					continue;
+				}
+				if (zoomAxes != null && !zoomAxes.contains(axisInfo.id)) {
+					continue;
+				}
+				if (!result.contains(axisInfo)) {
+					result.push(axisInfo);
+				}
+			}
+		}
+		return result;
+	}
+
+	/** Smallest zoomable span: 1/10000th of the original domain (100x depth). */
+	function zoomMinSpan(axisInfo:hxchart.core.axis.AxisInfo):Float {
+		final original = chart.originalDomainOf(axisInfo.id);
+		if (original == null) {
+			return 0.0;
+		}
+		return (original.max - original.min) * 0.0001;
+	}
+
+	function domainOf(axisInfo:hxchart.core.axis.AxisInfo):{min:Float, max:Float} {
+		final tickInfo = axisInfo.tickInfo;
+		if (Std.isOfType(tickInfo, NumericTickInfo)) {
+			final numeric = cast(tickInfo, NumericTickInfo);
+			return {min: numeric.min, max: numeric.max};
+		}
+		return {min: 0.0, max: 1.0};
+	}
+
+	/** The value under `local` on the given axis' current domain. */
+	function valueAt(axisInfo:hxchart.core.axis.AxisInfo, local:Point):Float {
+		final domain = domainOf(axisInfo);
+		// The domain maps linearly onto the tick span (the ticks inset by the
+		// tick margin on both ends), matching the axis tick layout exactly.
+		final tickSpan = axisInfo.length - 2 * axisInfo.tickMargin;
+		if (tickSpan <= 0) {
+			return domain.min;
+		}
+		final core = toCore(local);
+		final along = axisInfo.rotation == 90
+			? core.y - (axisInfo.start.y + axisInfo.tickMargin)
+			: core.x - (axisInfo.start.x + axisInfo.tickMargin);
+		return domain.min + (along / tickSpan) * (domain.max - domain.min);
 	}
 
 	function chartBodyLocal(e:MouseEvent):Point {
@@ -186,7 +461,7 @@ class InteractionManager {
 				}
 			}
 		}
-		return Tooltip.defaultContent(formatValue(pick.values.x), formatValue(pick.values.y), pick.group);
+		return hxchart.haxeui.interaction.Tooltip.defaultContent(formatValue(pick.values.x), formatValue(pick.values.y), pick.group);
 	}
 
 	function formatValue(v:Dynamic):String {
@@ -225,6 +500,13 @@ class InteractionManager {
 
 	/** Unregisters all handlers; called by the chart builder on destroy. */
 	public function destroy():Void {
+		dragging = false;
+		#if haxeui_html5
+		if (wheelListener != null) {
+			chart.element.removeEventListener("wheel", wheelListener);
+			wheelListener = null;
+		}
+		#end
 		stopHideTimer();
 		chart.unregisterEvents(MouseEvent.MOUSE_MOVE);
 		chart.unregisterEvents(MouseEvent.MOUSE_OUT);

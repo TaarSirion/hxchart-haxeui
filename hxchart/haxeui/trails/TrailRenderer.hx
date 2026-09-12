@@ -18,6 +18,8 @@ import hxchart.core.utils.Point;
 interface TrailRenderer<Tx, Ty> {
 	public var id:String;
 	public var trailInfo:TrailInfo<Tx, Ty>;
+	/** Group names toggled off (legend); renderers skip them in render + pick. */
+	public var hiddenGroups:Map<String, Bool>;
 
 	/** Points the renderer at a new trail info (e.g. after an update). */
 	public function setTrailInfo(info:TrailInfo<Tx, Ty>):Void;

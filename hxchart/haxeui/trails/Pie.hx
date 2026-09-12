@@ -28,6 +28,9 @@ class Pie<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 	var yValues:Array<Dynamic>;
 	var groupNum:Int;
 	public var trailInfo:TrailInfo<Tx, Ty>;
+
+	/** Group names toggled off (legend); renderers skip them in render + pick. */
+	public var hiddenGroups:Map<String, Bool>;
 	public var axisID:String;
 
 	public var pieCalc:PieCalc<Tx, Ty>;
@@ -91,6 +94,9 @@ class Pie<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 			angle += 360;
 		}
 		for (i => group in pieCalc.dataByGroup) {
+			if (isGroupHidden(i)) {
+				continue;
+			}
 			for (j => dataPoint in group) {
 				if (!dataPoint.allowed) {
 					continue;
@@ -140,7 +146,10 @@ class Pie<Tx, Ty> implements TrailRenderer<Tx, Ty> {
         var radius = Math.min(parent.width, parent.height) / 2;
 
 		dataCanvas.componentGraphics.clear();
-		for (group in pieCalc.dataByGroup) {
+		for (i => group in pieCalc.dataByGroup) {
+			if (isGroupHidden(i)) {
+				continue;
+			}
 			for (dataPoint in group) {
 				if (!dataPoint.allowed) {
 					continue;
@@ -172,4 +181,20 @@ class Pie<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 			parent.addComponent(dataCanvas);
 		}
     }
+
+	function isGroupHidden(groupIndex:Int):Bool {
+		if (hiddenGroups == null || hiddenGroups.keys().hasNext() == false) {
+			return false;
+		}
+		final style = trailInfo.style;
+		if (style == null || style.groups == null) {
+			return false;
+		}
+		for (name => index in style.groups) {
+			if (index == groupIndex && hiddenGroups.exists(name)) {
+				return true;
+			}
+		}
+		return false;
+	}
 }
