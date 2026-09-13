@@ -247,25 +247,43 @@ class Scatter<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 					dataCanvas.componentGraphics.fillStyle(0x000000, 0);
 				}
 				dataCanvas.componentGraphics.strokeStyle(group[0].color, group[0].size, group[0].alpha);
+				if (style.positionOption == filled) {
+					// Open one <path> for the polyline so its area can be
+					// filled. On the SVG backend fillStyle/strokeStyle only
+					// attach to a path created by beginPath(); without it the
+					// area fill is silently dropped and only the stroke line
+					// shows (each lineTo becomes its own <line> element).
+					dataCanvas.componentGraphics.beginPath();
+				}
 				var prevCore:Null<hxchart.core.utils.Point> = null;
 				var firstCore:Null<hxchart.core.utils.Point> = null;
 				var lastCore:Null<hxchart.core.utils.Point> = null;
+				var lastEndX:Null<Float> = null;
+				var lastEndY:Null<Float> = null;
 				for (dataPoint in group) {
 					final corePt = dataPoint.coord;
 					if (prevCore != null) {
 						final seg = TrailCalcs.clipSegmentToRect(prevCore.x, prevCore.y, corePt.x, corePt.y, rectXMin, rectXMax, rectYMin,
 							rectYMax);
-						// Every visible piece is drawn as its own moveTo/lineTo
-						// pair: consecutive pieces share endpoints, so the line
-						// stays continuous, and the path can never cut across
-						// the plot between them.
 						if (seg != null) {
 							final from = ConvertCoords.convertFromCore(scatterCalc.coordSystem, coordSystem,
 								new hxchart.core.utils.Point(seg.ax, seg.ay));
 							final to = ConvertCoords.convertFromCore(scatterCalc.coordSystem, coordSystem,
 								new hxchart.core.utils.Point(seg.bx, seg.by));
-							dataCanvas.componentGraphics.moveTo(from.x, from.y);
+							// Keep the polyline as ONE continuous subpath: only
+							// moveTo on the first piece, or when a clipped gap
+							// started a new piece that does not share its start
+							// with the previous end. Consecutive visible pieces
+							// share endpoints (from == previous to), so using
+							// lineTo for them keeps the fill area one closed
+							// path — closePath() then returns to the first core
+							// point instead of to the second-to-last vertex.
+							if (lastEndX == null || from.x != lastEndX || from.y != lastEndY) {
+								dataCanvas.componentGraphics.moveTo(from.x, from.y);
+							}
 							dataCanvas.componentGraphics.lineTo(to.x, to.y);
+							lastEndX = to.x;
+							lastEndY = to.y;
 							if (firstCore == null) {
 								firstCore = new hxchart.core.utils.Point(seg.ax, seg.ay);
 							}
@@ -274,15 +292,23 @@ class Scatter<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 					}
 					prevCore = corePt;
 				}
-				if (style.positionOption == filled && firstCore != null && lastCore != null) {
-					// Close the filled area down to the zero line.
-					final zeroY = zeroCoreY();
-					final zr = ConvertCoords.convertFromCore(scatterCalc.coordSystem, coordSystem, new hxchart.core.utils.Point(lastCore.x, zeroY));
-					final zl = ConvertCoords.convertFromCore(scatterCalc.coordSystem, coordSystem, new hxchart.core.utils.Point(firstCore.x, zeroY));
-					final fs = ConvertCoords.convertFromCore(scatterCalc.coordSystem, coordSystem, firstCore);
-					dataCanvas.componentGraphics.lineTo(zr.x, zr.y);
-					dataCanvas.componentGraphics.lineTo(zl.x, zl.y);
-					dataCanvas.componentGraphics.lineTo(fs.x, fs.y);
+				if (style.positionOption == filled) {
+					// Close the filled area down to the zero line (a path was
+					// opened above with beginPath). When no piece survived
+					// clipping (firstCore/lastCore null), still close the empty
+					// path so the renderer does not leak an open currentPath
+					// into the next group / the markers.
+					if (firstCore != null && lastCore != null) {
+						final zeroY = zeroCoreY();
+						final zr = ConvertCoords.convertFromCore(scatterCalc.coordSystem, coordSystem,
+							new hxchart.core.utils.Point(lastCore.x, zeroY));
+						final zl = ConvertCoords.convertFromCore(scatterCalc.coordSystem, coordSystem,
+							new hxchart.core.utils.Point(firstCore.x, zeroY));
+						final fs = ConvertCoords.convertFromCore(scatterCalc.coordSystem, coordSystem, firstCore);
+						dataCanvas.componentGraphics.lineTo(zr.x, zr.y);
+						dataCanvas.componentGraphics.lineTo(zl.x, zl.y);
+						dataCanvas.componentGraphics.lineTo(fs.x, fs.y);
+					}
 					#if !(haxeui_heaps)
 					dataCanvas.componentGraphics.closePath();
 					#end
