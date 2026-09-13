@@ -25,6 +25,7 @@ import haxe.ui.containers.Absolute;
 import hxchart.core.trails.TrailInfo;
 import hxchart.core.legend.LegendInfo;
 import hxchart.core.tickinfo.NumericTickInfo;
+import hxchart.core.tickinfo.DateTickInfo;
 import hxchart.core.tickinfo.DomainEvent;
 import hxchart.core.tickinfo.TickInfo;
 import hxchart.core.spec.ChartSpec;
@@ -428,7 +429,10 @@ class Chart<Tx, Ty> extends Component {
 		for (info in trailInfos) {
 			for (axisInfo in info.axisInfo) {
 				final domain = zoomDomains.get(axisInfo.id);
-				if (domain != null && axisInfo.type == linear) {
+				if (domain == null) {
+					continue;
+				}
+				if (axisInfo.type == linear) {
 					// The min/max tick path forces the range to start at zero,
 					// which breaks zoomed domains; forDomain generates explicit
 					// ticks covering the domain as-is. The event decides the
@@ -436,6 +440,11 @@ class Chart<Tx, Ty> extends Component {
 					// panned, a zoom recomputes it from the new span.
 					axisInfo.tickInfo = NumericTickInfo.forDomain(domain.min, domain.max, event,
 						cast(axisInfo.tickInfo, NumericTickInfo));
+				} else if (axisInfo.type == date) {
+					// Date zoom/pan: regenerate a date tick list covering the
+					// ms domain (a pan keeps the calendar step).
+					axisInfo.tickInfo = DateTickInfo.forDomain(domain.min, domain.max, event,
+						cast(axisInfo.tickInfo, DateTickInfo));
 				}
 			}
 		}
@@ -450,6 +459,12 @@ class Chart<Tx, Ty> extends Component {
 		if (tickInfo != null && Std.isOfType(tickInfo, NumericTickInfo)) {
 			final numeric = cast(tickInfo, NumericTickInfo);
 			return {min: numeric.min, max: numeric.max};
+		}
+		if (tickInfo != null && Std.isOfType(tickInfo, DateTickInfo)) {
+			final dateInfo = cast(tickInfo, DateTickInfo);
+			if (dateInfo.min != null && dateInfo.max != null) {
+				return {min: dateInfo.min.getTime(), max: dateInfo.max.getTime()};
+			}
 		}
 		return null;
 	}

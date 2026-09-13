@@ -332,7 +332,7 @@ class InteractionManager {
 		refreshHover();
 	}
 
-	/** Zoomable linear axes of non-pie trails, filtered by the spec's axis list. */
+	/** Zoomable linear/date axes of non-pie trails, filtered by the spec's axis list. */
 	function zoomableAxes():Array<hxchart.core.axis.AxisInfo> {
 		final result:Array<hxchart.core.axis.AxisInfo> = [];
 		for (info in chart.trailInfos) {
@@ -342,7 +342,7 @@ class InteractionManager {
 				case _:
 			}
 			for (axisInfo in info.axisInfo) {
-				if (axisInfo.type != linear) {
+				if (axisInfo.type != linear && axisInfo.type != date) {
 					continue;
 				}
 				if (zoomAxes != null && !zoomAxes.contains(axisInfo.id)) {
@@ -371,7 +371,21 @@ class InteractionManager {
 			final numeric = cast(tickInfo, NumericTickInfo);
 			return {min: numeric.min, max: numeric.max};
 		}
+		if (Std.isOfType(tickInfo, DateTickInfo)) {
+			final dateInfo = cast(tickInfo, DateTickInfo);
+			final dmin = dateInfo.min != null ? dateInfo.min : ticksMin(dateInfo);
+			final dmax = dateInfo.max != null ? dateInfo.max : ticksMax(dateInfo);
+			return {min: dmin.getTime(), max: dmax.getTime()};
+		}
 		return {min: 0.0, max: 1.0};
+	}
+
+	static function ticksMin(d:DateTickInfo):Date {
+		return d.ticks.length > 0 ? d.ticks[0] : Date.fromTime(0);
+	}
+
+	static function ticksMax(d:DateTickInfo):Date {
+		return d.ticks.length > 0 ? d.ticks[d.ticks.length - 1] : Date.fromTime(0);
 	}
 
 	/** The value under `local` on the given axis' current domain. */
