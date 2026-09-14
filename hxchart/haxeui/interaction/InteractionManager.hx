@@ -3,8 +3,6 @@ package hxchart.haxeui.interaction;
 import haxe.ui.core.Component;
 import haxe.ui.events.MouseEvent;
 import haxe.ui.util.Timer;
-import hxchart.core.chart.Invalidation;
-import hxchart.core.chart.InvalidationFlag;
 import hxchart.core.events.ChartEvent;
 import hxchart.core.events.EventBus;
 import hxchart.core.spec.InteractionSpec;
@@ -292,6 +290,16 @@ class InteractionManager {
 	#end
 
 	function panTo(local:Point):Void {
+		// Panning over data leaves the highlight under the cursor and the
+		// tooltip behind: clear them once the drag actually starts moving so
+		// neither lingers frozen while the content pans (the next mouse move
+		// re-evaluates the hover).
+		if (!dragMoved) {
+			clearHover();
+			if (tooltipEnabled) {
+				tooltip.hide();
+			}
+		}
 		for (axisInfo in zoomableAxes()) {
 			final start = dragStartDomains.get(axisInfo.id);
 			if (start == null) {
@@ -452,16 +460,29 @@ class InteractionManager {
 		if (currentOwner == renderer && pickEquals(currentPick, pick)) {
 			return;
 		}
-		if (currentOwner != null && currentOwner != renderer) {
+		// A pan/zoom rebuild replaces the renderers; the previous owner may be
+		// gone. Never clear a renderer that is no longer part of the chart —
+		// its canvases were removed and drawing on them would throw.
+		if (currentOwner != null && currentOwner != renderer && chart.trails.indexOf(currentOwner) >= 0) {
 			currentOwner.setHovered(null);
-			currentOwner.refresh(renderOnly());
+			currentOwner.redrawHover();
 		}
 		currentOwner = renderer;
 		currentPick = pick;
 		if (currentOwner != null) {
 			currentOwner.setHovered(pick);
-			currentOwner.refresh(renderOnly());
+			currentOwner.redrawHover();
 		}
+	}
+
+	/** Clears the hover highlight and drops the pick state (e.g. at drag start). */
+	function clearHover():Void {
+		if (currentOwner != null && chart.trails.indexOf(currentOwner) >= 0) {
+			currentOwner.setHovered(null);
+			currentOwner.redrawHover();
+		}
+		currentOwner = null;
+		currentPick = null;
 	}
 
 	/**
@@ -474,12 +495,6 @@ class InteractionManager {
 		}
 		return a.traceId == b.traceId && a.pointIndex == b.pointIndex && a.groupIndex == b.groupIndex && a.corePoint != null
 			&& b.corePoint != null && a.corePoint.x == b.corePoint.x && a.corePoint.y == b.corePoint.y;
-	}
-
-	function renderOnly():Invalidation {
-		final flags = new Invalidation();
-		flags.mark(InvalidationFlag.Layout);
-		return flags;
 	}
 
 	function contentFor(renderer:TrailRenderer<Dynamic, Dynamic>, pick:PickResult<Dynamic, Dynamic>):Component {

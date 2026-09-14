@@ -132,6 +132,11 @@ class Pie<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 		hoveredPick = pick;
 	}
 
+	/** Redraws the hover highlight (full render: slices are few and cheap). */
+	public function redrawHover():Void {
+		render(trailInfo.style);
+	}
+
 	/** The canvas-space pie center (slice anchors and hit tests share it). */
 	function pieCenter():hxchart.core.utils.Point {
 		return new hxchart.core.utils.Point(parent.width / 2, parent.height / 2);

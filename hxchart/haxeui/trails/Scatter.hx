@@ -31,6 +31,9 @@ class Scatter<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 
 	public var dataLayer:Absolute;
 	public var dataCanvas:Canvas;
+	/** Hover highlight overlay, drawn on top of the data canvas so hover moves
+	 * don't re-render the whole trail. */
+	public var hoverCanvas:Canvas;
 
 	var quadTree:Quadtree;
 	var optimGrid:OptimGrid;
@@ -72,6 +75,13 @@ class Scatter<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 		dataCanvas.id = id;
 		dataCanvas.percentHeight = 100;
 		dataCanvas.percentWidth = 100;
+		hoverCanvas = new Canvas();
+		hoverCanvas.id = id + "_hover";
+		hoverCanvas.percentHeight = 100;
+		hoverCanvas.percentWidth = 100;
+		// The overlay is purely visual: it must never capture the pointer, or
+		// it would freeze the chart's hover tracking (like the tooltip did).
+		hoverCanvas.customStyle.pointerEvents = "none";
 		this.id = id;
 		this.axisID = axisID;
 		this.chartInfo = chartInfo;
@@ -102,9 +112,13 @@ class Scatter<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 	}
 
 	public function refresh(flags:Invalidation):Void {
-		var canvasComponent = parent.findComponent(id);
+		var canvasComponent = parent.findComponent(id, Canvas);
 		if (canvasComponent != null) {
 			dataCanvas = canvasComponent;
+		}
+		var hoverComponent = parent.findComponent(id + "_hover", Canvas);
+		if (hoverComponent != null) {
+			hoverCanvas = hoverComponent;
 		}
 		if (InvalidationTools.needsData(flags)) {
 			scatterCalc.setData(chartInfo.data, chartInfo.style);
@@ -209,10 +223,73 @@ class Scatter<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 	}
 
 	public function render(style:TrailStyle) {
-		renderPoints(style);
-		final canvasComponent = parent.findComponent(id);
-		if (canvasComponent == null) {
+		// Both canvases must exist before the overlay draws on top of the data.
+		if (parent.findComponent(id, Canvas) == null) {
 			parent.addComponent(dataCanvas);
+		}
+		if (parent.findComponent(id + "_hover", Canvas) == null) {
+			parent.addComponent(hoverCanvas);
+		}
+		renderPoints(style);
+		drawHoverOverlay();
+	}
+
+	/**
+	 * Cheap hover-highlight redraw (the InteractionManager calls this instead
+	 * of a full `refresh` when the pick moves): only the overlay is cleared
+	 * and redrawn, the trail data canvas is untouched.
+	 */
+	public function redrawHover():Void {
+		drawHoverOverlay();
+	}
+
+	/** Draws the current hover highlight (if any) on the overlay canvas. */
+	function drawHoverOverlay():Void {
+		// A pan/zoom rebuild detaches the old overlay; never draw on it (the
+		// back-end graphics would throw and blank the page).
+		if (hoverCanvas == null || hoverCanvas.parentComponent == null) {
+			return;
+		}
+		hoverCanvas.componentGraphics.clear();
+		if (hoveredPick == null || hoveredPick.corePoint == null) {
+			return;
+		}
+		// A hovered pick can outlive a data update; guard the record indices.
+		if (hoveredPick.groupIndex < 0 || hoveredPick.groupIndex >= scatterCalc.dataByGroup.length) {
+			return;
+		}
+		final group = scatterCalc.dataByGroup[hoveredPick.groupIndex];
+		if (group == null || hoveredPick.pointIndex < 0 || hoveredPick.pointIndex >= group.length) {
+			return;
+		}
+		final coordSystem = {
+			zero: new Point(0, 0),
+			width: parent.width,
+			height: parent.height
+		};
+		final strokeThick = hoveredPick.borderThickness != null ? hoveredPick.borderThickness : 1;
+		if (chartInfo.type == line) {
+			// Drop line from the interpolated anchor (the line trail's hover
+			// highlight).
+			final anchor = ConvertCoords.convertFromCore(scatterCalc.coordSystem, coordSystem, hoveredPick.corePoint);
+			final zero = ConvertCoords.convertFromCore(scatterCalc.coordSystem, coordSystem, new hxchart.core.utils.Point(0, zeroCoreY()));
+			hoverCanvas.componentGraphics.strokeStyle(hoveredPick.color, strokeThick, 0.5);
+			hoverCanvas.componentGraphics.moveTo(anchor.x, anchor.y);
+			hoverCanvas.componentGraphics.lineTo(anchor.x, zero.y);
+			// When vertex markers are shown, emphasize the hovered vertex.
+			final vertex = group[hoveredPick.pointIndex];
+			if (trailInfo.style != null && trailInfo.style.markers == true) {
+				final p = ConvertCoords.convertFromCore(scatterCalc.coordSystem, coordSystem, vertex.coord);
+				hoverCanvas.componentGraphics.strokeStyle(hoveredPick.color, strokeThick, 0.5);
+				hoverCanvas.componentGraphics.fillStyle(hoveredPick.color, hoveredPick.alpha != null ? hoveredPick.alpha : 0.5);
+				hoverCanvas.componentGraphics.circle(p.x, p.y, hoveredPick.size != null ? hoveredPick.size : 2);
+			}
+		} else {
+			// Scatter: emphasize the hovered point.
+			final p = ConvertCoords.convertFromCore(scatterCalc.coordSystem, coordSystem, hoveredPick.corePoint);
+			hoverCanvas.componentGraphics.strokeStyle(hoveredPick.color, strokeThick, 0.5);
+			hoverCanvas.componentGraphics.fillStyle(hoveredPick.color, hoveredPick.alpha != null ? hoveredPick.alpha : 0.5);
+			hoverCanvas.componentGraphics.circle(p.x, p.y, hoveredPick.size != null ? hoveredPick.size : 2);
 		}
 	}
 
@@ -312,34 +389,18 @@ class Scatter<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 					#if !(haxeui_heaps)
 					dataCanvas.componentGraphics.closePath();
 					#end
-				} else if (hoveredPick != null && hoveredPick.groupIndex == j && hoveredPick.corePoint != null) {
-					// Hover highlight: drop line from the interpolated anchor.
-					final anchor = ConvertCoords.convertFromCore(scatterCalc.coordSystem, coordSystem, hoveredPick.corePoint);
-					final zero = ConvertCoords.convertFromCore(scatterCalc.coordSystem, coordSystem,
-						new hxchart.core.utils.Point(0, zeroCoreY()));
-					dataCanvas.componentGraphics.strokeStyle(hoveredPick.color,
-						hoveredPick.borderThickness != null ? hoveredPick.borderThickness : 1, 0.5);
-					dataCanvas.componentGraphics.moveTo(anchor.x, anchor.y);
-					dataCanvas.componentGraphics.lineTo(anchor.x, zero.y);
 				}
 				if (style.markers == true) {
 					// Vertex markers (style.markers): a point at every allowed
-					// vertex, sized and styled like a scatter point; the
-					// hovered vertex brightens like the scatter hover.
-					for (k => dataPoint in group) {
+					// vertex, sized and styled like a scatter point. The hover
+					// highlight (overlay) re-emphasizes the hovered vertex.
+					for (dataPoint in group) {
 						if (!dataPoint.allowed) {
 							continue;
 						}
 						final p = ConvertCoords.convertFromCore(scatterCalc.coordSystem, coordSystem, dataPoint.coord);
-						final hoveredVertex = hoveredPick != null && hoveredPick.groupIndex == j && hoveredPick.pointIndex == k;
-						if (hoveredVertex) {
-							dataCanvas.componentGraphics.strokeStyle(hoveredPick.color,
-								hoveredPick.borderThickness != null ? hoveredPick.borderThickness : 1, 0.5);
-							dataCanvas.componentGraphics.fillStyle(hoveredPick.color, hoveredPick.alpha != null ? hoveredPick.alpha : 0.5);
-						} else {
-							dataCanvas.componentGraphics.strokeStyle(dataPoint.borderColor, dataPoint.borderThickness, dataPoint.borderAlpha);
-							dataCanvas.componentGraphics.fillStyle(dataPoint.color, dataPoint.alpha);
-						}
+						dataCanvas.componentGraphics.strokeStyle(dataPoint.borderColor, dataPoint.borderThickness, dataPoint.borderAlpha);
+						dataCanvas.componentGraphics.fillStyle(dataPoint.color, dataPoint.alpha);
 						dataCanvas.componentGraphics.circle(p.x, p.y, dataPoint.size);
 					}
 				}
@@ -349,19 +410,13 @@ class Scatter<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 				if (isGroupHidden(i)) {
 					continue;
 				}
-				for (j => dataPoint in group) {
+				for (dataPoint in group) {
 					if (!dataPoint.allowed) {
 						continue;
 					}
 					final coord = ConvertCoords.convertFromCore(scatterCalc.coordSystem, coordSystem, dataPoint.coord);
-					if (hoveredPick != null && hoveredPick.groupIndex == i && hoveredPick.pointIndex == j) {
-						dataCanvas.componentGraphics.strokeStyle(hoveredPick.color,
-							hoveredPick.borderThickness != null ? hoveredPick.borderThickness : 1, 0.5);
-						dataCanvas.componentGraphics.fillStyle(hoveredPick.color, hoveredPick.alpha != null ? hoveredPick.alpha : 0.5);
-					} else {
-						dataCanvas.componentGraphics.strokeStyle(dataPoint.borderColor, dataPoint.borderThickness, dataPoint.borderAlpha);
-						dataCanvas.componentGraphics.fillStyle(dataPoint.color, dataPoint.alpha);
-					}
+					dataCanvas.componentGraphics.strokeStyle(dataPoint.borderColor, dataPoint.borderThickness, dataPoint.borderAlpha);
+					dataCanvas.componentGraphics.fillStyle(dataPoint.color, dataPoint.alpha);
 					dataCanvas.componentGraphics.circle(coord.x, coord.y, dataPoint.size);
 				}
 			}

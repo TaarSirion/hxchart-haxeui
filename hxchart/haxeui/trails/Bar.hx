@@ -90,6 +90,11 @@ class Bar<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 		hoveredPick = pick;
 	}
 
+	/** Redraws the hover highlight (full render: bars are few and cheap). */
+	public function redrawHover():Void {
+		render(trailInfo.style);
+	}
+
 	public function buildEventObject(pick:PickResult<Tx, Ty>):EventObject {
 		final rec = barCalc.dataByGroup[pick.groupIndex][pick.pointIndex];
 		return {

@@ -39,6 +39,14 @@ interface TrailRenderer<Tx, Ty> {
 	 */
 	public function setHovered(pick:Null<PickResult<Tx, Ty>>):Void;
 
+	/**
+	 * Cheap redraw of just the hover highlight, called on every mouse move
+	 * instead of a full `refresh`. Trails with few elements (bar, pie) re-render
+	 * their data canvas; dense trails (line/scatter) draw on a dedicated overlay
+	 * so the data canvas is untouched.
+	 */
+	public function redrawHover():Void;
+
 	/** Builds the full event object for the picked element (custom hover hooks). */
 	public function buildEventObject(pick:PickResult<Tx, Ty>):EventObject;
 }
