@@ -2,6 +2,7 @@ package hxchart.haxeui.trails;
 
 import haxe.ui.components.Canvas;
 import haxe.ui.containers.Absolute;
+import haxe.ui.graphics.ComponentGraphics;
 import haxe.ui.util.Color;
 import hxchart.core.trails.TrailInfo;
 import hxchart.core.coordinates.CoordinateSystem;
@@ -94,7 +95,14 @@ class Pie<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 		final radius = pieRadius();
 		final dx = local.x - cx;
 		final dy = local.y - cy;
-		if (dx * dx + dy * dy > radius * radius) {
+		final distanceSq = dx * dx + dy * dy;
+		if (distanceSq > radius * radius) {
+			return null;
+		}
+		// A donut hole belongs to no slice, so a pointer inside it hits nothing.
+		// Points exactly on either boundary count as hits.
+		final hole = holeRadius();
+		if (hole > 0 && distanceSq < hole * hole) {
 			return null;
 		}
 		var angle = Math.atan2(dy, dx) * 180 / Math.PI; // the drawn wedges sweep clockwise from 3 o'clock (canvas y points down)
@@ -147,6 +155,15 @@ class Pie<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 		return Math.min(parent.width, parent.height) / 2 * PIE_PADDING;
 	}
 
+	/**
+	 * The drawn donut hole radius in canvas pixels (0 for a plain pie). The
+	 * fraction is resolved and clamped by the core calculation — the renderer
+	 * never reads the raw style value.
+	 */
+	function holeRadius():Float {
+		return pieRadius() * pieCalc.innerRadius;
+	}
+
 	public function buildEventObject(pick:PickResult<Tx, Ty>):EventObject {
 		final rec = pieCalc.dataByGroup[pick.groupIndex][pick.pointIndex];
 		return {
@@ -167,6 +184,8 @@ class Pie<Tx, Ty> implements TrailRenderer<Tx, Ty> {
     public function render(style:TrailStyle):Void {
         var center = pieCenter();
         var radius = pieRadius();
+        // 0 for a plain pie; > 0 turns every wedge into a donut ring slice.
+        final hole = holeRadius();
 
 		dataCanvas.componentGraphics.clear();
 		for (i => group in pieCalc.dataByGroup) {
@@ -188,25 +207,32 @@ class Pie<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 					wedgeCenter = new hxchart.core.utils.Point(center.x + Math.cos(mid) * POP_PX, center.y + Math.sin(mid) * POP_PX);
 					fillAlpha = Math.min(dataPoint.alpha + 0.25, 1.0);
 				}
-                dataCanvas.componentGraphics.fillStyle(dataPoint.color, fillAlpha);
-				dataCanvas.componentGraphics.strokeStyle(dataPoint.borderColor, dataPoint.borderThickness, dataPoint.borderAlpha);
+                final g = dataCanvas.componentGraphics;
+                g.fillStyle(dataPoint.color, fillAlpha);
+				g.strokeStyle(dataPoint.borderColor, dataPoint.borderThickness, dataPoint.borderAlpha);
                 #if !(haxeui_heaps)
-				dataCanvas.componentGraphics.beginPath();
+				g.beginPath();
 				#end
-				dataCanvas.componentGraphics.moveTo(wedgeCenter.x, wedgeCenter.y);
+				if (hole > 0) {
+					// Donut: one closed subpath per ring slice, so the fill (not
+					// just the stroke) excludes the hole.
+					traceRing(g, wedgeCenter, radius, hole, dataPoint.startAngle, dataPoint.endAngle);
+				} else {
+					g.moveTo(wedgeCenter.x, wedgeCenter.y);
 
-                // The arc geometry (anchors + cubic control points) comes from the
-                // shared Trigonometry calculation, positioned for this canvas.
-                var segments = Trigonometry.calculateArc(dataPoint.startAngle, dataPoint.endAngle, wedgeCenter, radius);
-				for (segment in segments) {
-					dataCanvas.componentGraphics.lineTo(segment.anchor1.x, segment.anchor1.y);
-					dataCanvas.componentGraphics.cubicCurveTo(segment.control1.x, segment.control1.y, segment.control2.x, segment.control2.y, segment.anchor2.x,
-						segment.anchor2.y);
+					// The arc geometry (anchors + cubic control points) comes from the
+					// shared Trigonometry calculation, positioned for this canvas.
+					var segments = Trigonometry.calculateArc(dataPoint.startAngle, dataPoint.endAngle, wedgeCenter, radius);
+					for (segment in segments) {
+						g.lineTo(segment.anchor1.x, segment.anchor1.y);
+						g.cubicCurveTo(segment.control1.x, segment.control1.y, segment.control2.x, segment.control2.y, segment.anchor2.x,
+							segment.anchor2.y);
+					}
+
+					g.lineTo(wedgeCenter.x, wedgeCenter.y);
 				}
-
-				dataCanvas.componentGraphics.lineTo(wedgeCenter.x, wedgeCenter.y);
                 #if !(haxeui_heaps)
-                dataCanvas.componentGraphics.closePath();
+                g.closePath();
                 #end
 			}
 		}
@@ -215,6 +241,43 @@ class Pie<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 			parent.addComponent(dataCanvas);
 		}
     }
+
+	/**
+	 * Traces one closed donut ring slice: the outer arc forward, a radial edge
+	 * inwards, the inner arc backwards and the radial edge back to the start.
+	 * Walking the inner arc backwards is what keeps the ring and the hole a
+	 * single subpath, so the non-zero fill rule leaves the hole empty.
+	 *
+	 * The two radial edges are positioned explicitly instead of being taken
+	 * from the segment arrays, so a degenerate slice (zero sweep, no segments)
+	 * cannot be indexed out of bounds.
+	 */
+	function traceRing(g:ComponentGraphics, center:hxchart.core.utils.Point, outerRadius:Float, holeRadius:Float, startAngle:Float, endAngle:Float):Void {
+		final start = Trigonometry.positionEndpoint(center, startAngle, outerRadius);
+		g.moveTo(start.x, start.y);
+
+		for (segment in Trigonometry.calculateArc(startAngle, endAngle, center, outerRadius)) {
+			g.lineTo(segment.anchor1.x, segment.anchor1.y);
+			g.cubicCurveTo(segment.control1.x, segment.control1.y, segment.control2.x, segment.control2.y, segment.anchor2.x, segment.anchor2.y);
+		}
+
+		// Outer arc end -> inner arc end.
+		final innerEnd = Trigonometry.positionEndpoint(center, endAngle, holeRadius);
+		g.lineTo(innerEnd.x, innerEnd.y);
+
+		// Inner arc, traversed backwards: each cubic is mirrored (anchor2 ->
+		// anchor1, swapped control points).
+		final innerSegments = Trigonometry.calculateArc(startAngle, endAngle, center, holeRadius);
+		var k = innerSegments.length - 1;
+		while (k >= 0) {
+			final segment = innerSegments[k];
+			g.cubicCurveTo(segment.control2.x, segment.control2.y, segment.control1.x, segment.control1.y, segment.anchor1.x, segment.anchor1.y);
+			k--;
+		}
+
+		// Inner arc start -> outer arc start.
+		g.lineTo(start.x, start.y);
+	}
 
 	function isGroupHidden(groupIndex:Int):Bool {
 		if (hiddenGroups == null || hiddenGroups.keys().hasNext() == false) {
