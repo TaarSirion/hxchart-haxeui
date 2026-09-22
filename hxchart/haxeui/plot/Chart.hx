@@ -1,6 +1,7 @@
 package hxchart.haxeui.plot;
 
 import hxchart.haxeui.trails.Pie;
+import hxchart.haxeui.trails.Geo;
 import hxchart.haxeui.trails.TrailRenderer;
 import hxchart.haxeui.trails.Bar;
 import hxchart.core.coordinates.CoordinateSystem;
@@ -696,12 +697,13 @@ class Builder extends CompositeBuilder {
 
 		// Data dirt on axis-bound trails invalidates the derived axis ticks:
 		// rebuild the affected axis pair and every renderer bound to it. Pies
-		// have no axes and refresh incrementally instead.
+		// and geo trails have no axis component of their own (see
+		// `ensureTrail`) and refresh incrementally instead.
 		final rebuildPairs:Array<String> = [];
 		for (i => pending in _chart.trailInvalidations) {
 			if (pending != null && pending.data) {
 				switch (_chart.trailInfos[i].type) {
-					case pie:
+					case pie | geo:
 						continue;
 					case _:
 						final pairKey = pairKeyFor(_chart.trailInfos[i]);
@@ -763,6 +765,11 @@ class Builder extends CompositeBuilder {
 			case pie:
 				// A pie needs no axis component; its axisInfo only carries the
 				// value-axis types for the core calculation.
+			case geo:
+				// Same for a geo trail: its axisInfo carries the longitude/
+				// latitude value types, and the renderer fits the projected
+				// geometry into its canvas instead of the axis plot rect. No
+				// graticule is drawn yet.
 			case _:
 				getOrCreateAxis(pairKeyFor(info), info.axisInfo);
 		}
@@ -786,6 +793,11 @@ class Builder extends CompositeBuilder {
 				new Bar(info, _chart.axes.get(pairKey), _chart.chartBody, info.id, pairKey, _chart.coreCoordinateSystem);
 			case pie:
 				new Pie(info, _chart.chartBody, info.id, _chart.coreCoordinateSystem);
+			case geo:
+				// The geo calculation gets a coordinate system of its own: its
+				// projected points live in the projection's space, not in the
+				// chart's core space (see the renderer).
+				new Geo(info, _chart.chartBody, info.id, new CoordinateSystem());
 		};
 		renderer.hiddenGroups = _chart.hiddenGroups;
 		return renderer;
