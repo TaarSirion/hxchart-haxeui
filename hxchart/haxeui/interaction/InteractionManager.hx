@@ -192,7 +192,7 @@ class InteractionManager {
 		final found = pickAt(local);
 		if (found != null) {
 			bus.dispatch(ChartEvent.Click(found.pick));
-			final info = trailInfoFor(found.pick.traceId);
+			final info = trailInfoFor(found.pick.trailId);
 			if (info != null && info.events != null && info.events.onClick != null) {
 				info.events.onClick(found.renderer.buildEventObject(found.pick));
 			}
@@ -307,7 +307,7 @@ class InteractionManager {
 			}
 			// The pan rate follows the tick span (the domain maps linearly onto
 			// it), so the content moves exactly with the cursor.
-			final tickSpan = axisInfo.length - 2 * axisInfo.tickMargin;
+			final tickSpan = axisInfo.tickSpanLength();
 			if (tickSpan <= 0) {
 				continue;
 			}
@@ -400,8 +400,8 @@ class InteractionManager {
 	function valueAt(axisInfo:hxchart.core.axis.AxisInfo, local:Point):Float {
 		final domain = domainOf(axisInfo);
 		// The domain maps linearly onto the tick span (the ticks inset by the
-		// tick margin on both ends), matching the axis tick layout exactly.
-		final tickSpan = axisInfo.length - 2 * axisInfo.tickMargin;
+		// near and far tick margins), matching the axis tick layout exactly.
+		final tickSpan = axisInfo.tickSpanLength();
 		if (tickSpan <= 0) {
 			return domain.min;
 		}
@@ -493,13 +493,13 @@ class InteractionManager {
 		if (a == null || b == null) {
 			return a == b;
 		}
-		return a.traceId == b.traceId && a.pointIndex == b.pointIndex && a.groupIndex == b.groupIndex && a.corePoint != null
+		return a.trailId == b.trailId && a.pointIndex == b.pointIndex && a.groupIndex == b.groupIndex && a.corePoint != null
 			&& b.corePoint != null && a.corePoint.x == b.corePoint.x && a.corePoint.y == b.corePoint.y;
 	}
 
 	function contentFor(renderer:TrailRenderer<Dynamic, Dynamic>, pick:PickResult<Dynamic, Dynamic>):Component {
 		final eventObject = renderer.buildEventObject(pick);
-		final info = trailInfoFor(pick.traceId);
+		final info = trailInfoFor(pick.trailId);
 		if (info != null && info.events != null) {
 			// Data-driven content: `onHover` may return an event object carrying
 			// `render`; any other outcome (no hook, no render, non-component
@@ -575,9 +575,9 @@ class InteractionManager {
 		return Std.string(v);
 	}
 
-	function trailInfoFor(traceId:String):Null<hxchart.core.trails.TrailInfo<Dynamic, Dynamic>> {
+	function trailInfoFor(trailId:String):Null<hxchart.core.trails.TrailInfo<Dynamic, Dynamic>> {
 		for (info in chart.trailInfos) {
-			if (info.id == traceId) {
+			if (info.id == trailId) {
 				return info;
 			}
 		}

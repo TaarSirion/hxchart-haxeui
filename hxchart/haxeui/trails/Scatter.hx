@@ -184,7 +184,7 @@ class Scatter<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 				final coreAnchor = new hxchart.core.utils.Point(group[j - 1].coord.x + t * (group[j].coord.x - group[j - 1].coord.x),
 					group[j - 1].coord.y + t * (group[j].coord.y - group[j - 1].coord.y));
 				return {
-					traceId: chartInfo.id,
+					trailId: chartInfo.id,
 					pointIndex: vertexIndex,
 					groupIndex: i,
 					group: TrailStyleTools.groupNameFor(chartInfo.style.groups, i),
@@ -311,9 +311,9 @@ class Scatter<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 			final xInfo = axes.axisCalc.axesInfo[0];
 			final yInfo = axes.axisCalc.axesInfo[1];
 			final rectXMin = xInfo.start.x + xInfo.tickMargin;
-			final rectXMax = rectXMin + (xInfo.length - 2 * xInfo.tickMargin);
+			final rectXMax = rectXMin + xInfo.tickSpanLength();
 			final rectYMin = yInfo.start.y + yInfo.tickMargin;
-			final rectYMax = rectYMin + (yInfo.length - 2 * yInfo.tickMargin);
+			final rectYMax = rectYMin + yInfo.tickSpanLength();
 			for (j => group in scatterCalc.dataByGroup) {
 				if (isGroupHidden(j)) {
 					continue;
@@ -430,7 +430,7 @@ class Scatter<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 	 */
 	function zeroCoreY():Float {
 		final yInfo = axes.axisCalc.axesInfo[1];
-		final tickSpan = yInfo.length - 2 * yInfo.tickMargin;
+		final tickSpan = yInfo.tickSpanLength();
 		var fraction = 0.0;
 		if (Std.isOfType(yInfo.tickInfo, NumericTickInfo)) {
 			final numeric = cast(yInfo.tickInfo, NumericTickInfo);

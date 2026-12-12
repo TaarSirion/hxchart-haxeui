@@ -81,7 +81,7 @@ class Tooltip extends Box {
 	/**
 	 * The default tooltip content: x/y values and — when a group name is
 	 * given — the group name. `group` can be null to omit the row entirely
-	 * (single trace without meaningful grouping).
+	 * (single trail without meaningful grouping).
 	 */
 	public static function defaultContent(xValue:String, yValue:String, ?group:String):Component {
 		final container = new VBox();

@@ -63,7 +63,7 @@ class Chart<Tx, Ty> extends Component {
 	public var legendInfo:LegendInfo;
 
 	public var chartBody:Absolute;
-	/** Group registry across all traces, in order of first appearance. */
+	/** Group registry across all trails, in order of first appearance. */
 	public var groups:Map<String, Int>;
 	/** Group names ordered by registry index, aligned with `palette`. */
 	public var groupOrder:Array<String>;
@@ -771,7 +771,8 @@ class Builder extends CompositeBuilder {
 				// geometry into its canvas instead of the axis plot rect. No
 				// graticule is drawn yet.
 			case _:
-				getOrCreateAxis(pairKeyFor(info), info.axisInfo);
+				final pairKey = pairKeyFor(info);
+				getOrCreateAxis(pairKey, axisInfosForPair(pairKey));
 		}
 		if (_chart.trails[i] == null) {
 			final renderer = createTrail(i);
@@ -804,17 +805,40 @@ class Builder extends CompositeBuilder {
 	}
 
 	/**
+	 * The axis infos an axis component is built from: the trail's plot pair
+	 * plus its value axis, when it has one. Zoom, rebuilds and pruning stay
+	 * keyed on the pair itself, so the value axis travels with it.
+	 */
+	function axisInfosForPair(pairKey:String):Null<Array<hxchart.core.axis.AxisInfo>> {
+		var plot:Array<hxchart.core.axis.AxisInfo> = null;
+		var value:hxchart.core.axis.AxisInfo = null;
+		for (info in _chart.trailInfos) {
+			if (pairKeyFor(info) != pairKey) {
+				continue;
+			}
+			if (plot == null) {
+				plot = info.axisInfo;
+			}
+			if (value == null && info.valueAxisInfo != null) {
+				value = info.valueAxisInfo;
+			}
+		}
+		if (plot == null) {
+			return null;
+		}
+		final infos = plot.copy();
+		if (value != null) {
+			infos.push(value);
+		}
+		return infos;
+	}
+
+	/**
 	 * Rebuilds an axis pair from the (new) axis info and recreates every
 	 * renderer bound to it, since their calculations captured the old ticks.
 	 */
 	function rebuildPair(pairKey:String):Void {
-		var axisInfo:Array<hxchart.core.axis.AxisInfo> = null;
-		for (info in _chart.trailInfos) {
-			if (pairKeyFor(info) == pairKey) {
-				axisInfo = info.axisInfo;
-				break;
-			}
-		}
+		final axisInfo = axisInfosForPair(pairKey);
 		if (axisInfo == null) {
 			return;
 		}

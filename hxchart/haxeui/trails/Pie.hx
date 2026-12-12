@@ -119,7 +119,7 @@ class Pie<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 				}
 				if (angle >= dataPoint.startAngle && angle < dataPoint.endAngle) {
 					return {
-						traceId: trailInfo.id,
+						trailId: trailInfo.id,
 						pointIndex: j,
 						groupIndex: i,
 						group: TrailStyleTools.groupNameFor(trailInfo.style.groups, i),

@@ -154,8 +154,12 @@ private class Draw extends Behaviour {
 				endPoint.y = start.y = crisp(start.y);
 			}
 
-			canvas.componentGraphics.moveTo(start.x, start.y);
-			canvas.componentGraphics.lineTo(endPoint.x, endPoint.y);
+			// `showLine: false` strips the axis line but keeps its ticks and
+			// labels; `showTicks: false` keeps the line and the labels.
+			if (info.showLine != false) {
+				canvas.componentGraphics.moveTo(start.x, start.y);
+				canvas.componentGraphics.lineTo(endPoint.x, endPoint.y);
+			}
 			var titlePos = start;
 			var titleEnd = endPoint;
 			var x = Math.round(Math.abs(start.x - endPoint.x));
@@ -209,6 +213,9 @@ private class Draw extends Behaviour {
 				}
 			}
 
+			if (info.showTicks == false) {
+				continue;
+			}
 			for (tick in axis.axisCalc.ticksPerInfo[i]) {
 				if (tick.hidden) {
 					continue;
@@ -236,25 +243,26 @@ private class Draw extends Behaviour {
 	/**
 	 * Gridlines across the plot area at each major tick of `info`
 	 * (`gridlines: false` in the axis spec disables them). The span comes from
-	 * the perpendicular axis' plot rect (its tick span), matching the trail
-	 * clipping rect, so the grid never bleeds into the label gutters. Only the
-	 * standard orientations (0/90) draw, arbitrary rotations have no clean
-	 * perpendicular span.
+	 * the perpendicular PLOT axis' tick span (its start plus near and far tick
+	 * margins), matching the trail clipping rect, so the grid never bleeds into
+	 * the label gutters. Only the standard orientations (0/90) draw, arbitrary
+	 * rotations have no clean perpendicular span. A value axis is skipped: its
+	 * rows are the vertical plot axis' rows, so its gridlines would be
+	 * duplicates.
 	 */
 	function drawGridlines(axis:Axis, canvas:Canvas, coordSystem:HaxeUICoords, index:Int, info:AxisInfo):Void {
 		if (info.gridlines == false || (info.rotation != 0 && info.rotation != 90)) {
 			return;
 		}
-		final infos = axis.axisCalc.axesInfo;
-		if (infos.length != 2) {
+		if (info.isValueAxis()) {
 			return;
 		}
-		final perp = infos[1 - index];
+		final perp = axis.axisCalc.plotAxisOf(info.rotation == 0 ? 90 : 0);
 		if (perp == null || perp.start == null || perp.length == null) {
 			return;
 		}
 		final low = info.rotation == 0 ? perp.start.y + perp.tickMargin : perp.start.x + perp.tickMargin;
-		final high = low + (perp.length - 2 * perp.tickMargin);
+		final high = low + perp.tickSpanLength();
 		canvas.componentGraphics.strokeStyle(axis.GRIDCOLOR, 1, 1);
 		for (tick in axis.axisCalc.ticksPerInfo[index]) {
 			if (tick.hidden || tick.isSub) {
@@ -371,9 +379,17 @@ private class AxisBuilder extends CompositeBuilder {
 	 * orientations, dense or wide labels that would collide with the previous
 	 * shown label are skipped — the tick mark and its gridline stay, only the
 	 * text is hidden, so categorical axes with many categories no longer
-	 * smudge.
+	 * smudge. The comparison is direction-agnostic: horizontal labels run left
+	 * to right, vertical labels run bottom to top, and a label fits whenever it
+	 * lies clear of the previous shown one on either side.
 	 */
-	function positionAllTickLabels():Void {
+	function positionAllTickLabels(refreshTicks:Bool = true):Void {
+		if (refreshTicks) {
+			// A runtime format switch (`tickFormat`) rewrites `tick.text`: run
+			// the tick calculation before positioning so the drawn labels follow
+			// on this pass instead of only after the next rebuild.
+			_axis.axisCalc.setTicks(false);
+		}
 		final coordSystem = {
 			zero: new Point(0, 0),
 			width: _axis.width,
@@ -383,9 +399,19 @@ private class AxisBuilder extends CompositeBuilder {
 		for (i => info in _axis.axisCalc.axesInfo) {
 			final horizontal = info.rotation == 0; // labels extend horizontally; vertical labels stack in height
 			final overlapSafe = info.rotation == 0 || info.rotation == 90;
+			var lastShownStart:Null<Float> = null;
 			var lastShownEnd:Null<Float> = null;
 			for (tick in _axis.axisCalc.ticksPerInfo[i]) {
 				final label = cast(_tickLabelLayer.childComponents[0].childComponents[index], Label);
+				// A `tickFormat` switch rewrites `tick.text`; refresh the drawn
+				// text every pass so the axis follows without a rebuild. The
+				// display is updated synchronously too: `adjustTickMargins`
+				// measures it in this same pass, and a label whose data has not
+				// validated yet would still report the old width.
+				if (label.text != tick.text) {
+					label.text = tick.text;
+					label.getTextDisplay().text = tick.text;
+				}
 				positionTickLabel(tick, label, coordSystem);
 				index++;
 				if (!overlapSafe) {
@@ -396,9 +422,11 @@ private class AxisBuilder extends CompositeBuilder {
 				final display = label.getTextDisplay();
 				final start = horizontal ? label.left : label.top;
 				final end = start + (horizontal ? display.textWidth : display.textHeight);
-				final shown = !tick.hidden && (lastShownEnd == null || start >= lastShownEnd + 8);
+				final clear = lastShownStart == null || start >= lastShownEnd + 8 || end <= lastShownStart - 8;
+				final shown = !tick.hidden && clear;
 				label.hidden = tick.hidden || !shown;
 				if (shown) {
+					lastShownStart = start;
 					lastShownEnd = end;
 				}
 			}
@@ -406,27 +434,29 @@ private class AxisBuilder extends CompositeBuilder {
 	}
 
 	/**
-	 * Auto-sized label gutters: the band between the plot edge and an axis'
-	 * zero crossing (its `tickMargin` when zero clamps there) must fit the
-	 * perpendicular axis' tick labels. Only grows, never past `MAX_TICK_MARGIN`
-	 * (a transient mis-measurement on a not-yet-sized component must not
-	 * permanently corrupt the layout), and skips components that are not
-	 * meaningfully sized yet. When a margin changed, the core geometry (axis
-	 * start points, zero point, tick positions) is recomputed here and
-	 * `onGeometryChanged` schedules the trail re-positioning.
+	 * Auto-sized label gutters. A plot axis' labels need the band between the
+	 * plot edge and its line; the value axis' labels sit east of the plot's
+	 * right edge and grow the horizontal axis' `endMargin` instead. Only grows,
+	 * never past `MAX_TICK_MARGIN` (a transient mis-measurement on a
+	 * not-yet-sized component must not permanently corrupt the layout), and
+	 * skips components that are not meaningfully sized yet. When a margin
+	 * changed, the core geometry (axis start points, zero point, tick
+	 * positions) is recomputed here and `onGeometryChanged` schedules the trail
+	 * re-positioning.
 	 */
 	function adjustTickMargins():Bool {
 		if (_axis.width < 40 || _axis.height < 40) {
 			return false;
 		}
 		final infos = _axis.axisCalc.axesInfo;
-		if (infos.length != 2 || _axis.axisCalc.zeroPoint == null) {
+		if (_axis.axisCalc.zeroPoint == null) {
 			return false;
 		}
-		// The zero-crossing band math below assumes the standard orientations
-		// (one horizontal, one vertical axis); exotic rotations are skipped.
-		final rotations = [infos[0].rotation, infos[1].rotation];
-		if (!(rotations.contains(0) && rotations.contains(90))) {
+		// Role-based: the plot pair drives the symmetric gutters and the
+		// gridline spans; a value axis only drives the right inset.
+		final plotX = _axis.axisCalc.plotAxisOf(0);
+		final plotY = _axis.axisCalc.plotAxisOf(90);
+		if (plotX == null || plotY == null) {
 			return false;
 		}
 		var changed = false;
@@ -446,14 +476,27 @@ private class AxisBuilder extends CompositeBuilder {
 			if (maxSize <= 0) {
 				continue;
 			}
-			final other = infos[1 - i];
-			if (other == null || other.start == null || other.length == null) {
+			// A label needs half the tick, the gap, its size and a little
+			// padding. The margin is capped so a bad measurement can never
+			// cramp the plot.
+			final neededPx = _axis.TICKLENGTH / 2 + 8 + maxSize + 4;
+			if (info.isValueAxis()) {
+				// The band between plot and canvas right edge holds these
+				// labels; it grows the horizontal axis' far inset.
+				final neededCore = Math.min(neededPx / _axis.width * 100, Axis.MAX_TICK_MARGIN);
+				final current = plotX.endMargin != null ? plotX.endMargin : plotX.tickMargin;
+				if (current < neededCore - 0.25) {
+					plotX.endMargin = neededCore;
+					changed = true;
+				}
 				continue;
 			}
-			// The band is the other axis' zero-crossing offset; a label needs
-			// half the tick, the gap, its size and a little padding. The margin
-			// is capped so a bad measurement can never cramp the plot.
-			final neededPx = _axis.TICKLENGTH / 2 + 8 + maxSize + 4;
+			// A plot axis' label band is the perpendicular plot axis'
+			// zero-crossing offset (its `tickMargin` when zero clamps there).
+			final other = info.rotation == 0 ? plotY : plotX;
+			if (other.start == null || other.length == null) {
+				continue;
+			}
 			final otherVertical = other.rotation == 90;
 			final zero = otherVertical ? _axis.axisCalc.zeroPoint.y : _axis.axisCalc.zeroPoint.x;
 			final neededCore = Math.min(neededPx / (otherVertical ? _axis.height : _axis.width) * 100, Axis.MAX_TICK_MARGIN);
@@ -465,7 +508,7 @@ private class AxisBuilder extends CompositeBuilder {
 		if (changed) {
 			_axis.axisCalc.positionStartPoint();
 			_axis.axisCalc.setTicks(false);
-			positionAllTickLabels();
+			positionAllTickLabels(false);
 			if (_axis.onGeometryChanged != null) {
 				_axis.onGeometryChanged();
 			}
@@ -521,7 +564,9 @@ private class AxisBuilder extends CompositeBuilder {
 				_label.top = labelPoint.y + labelHeight;
 			case E:
 				var labelPoint = Trigonometry.positionEndpoint(middlePoint, 0, tickLength / 2 + labelDistance);
-				_label.left = labelPoint.x + labelWidth / 2;
+				// East labels start at the tick end and extend away from the
+				// plot (the value axis' right gutter).
+				_label.left = labelPoint.x;
 				_label.top = labelPoint.y - labelHeight / 2;
 			case W:
 				var labelPoint = Trigonometry.positionEndpoint(middlePoint, 180, tickLength / 2 + labelDistance);
