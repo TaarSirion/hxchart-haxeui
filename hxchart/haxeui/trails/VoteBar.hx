@@ -101,7 +101,7 @@ class VoteBar<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 
 	public function pick(local:hxchart.core.utils.Point, core:hxchart.core.utils.Point, corePerPixel:Float):Null<PickResult<Tx, Ty>> {
 		final pick = voteBarCalc.pick(core, corePerPixel);
-		return pick != null && isGroupHidden(pick.groupIndex) ? null : pick;
+		return pick != null && HiddenGroups.isHidden(hiddenGroups, trailInfo.style, pick.groupIndex) ? null : pick;
 	}
 
 	public function setHovered(pick:Null<PickResult<Tx, Ty>>):Void {
@@ -138,7 +138,7 @@ class VoteBar<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 		final graphics = dataCanvas.componentGraphics;
 		graphics.clear();
 		for (recordIndex => record in voteBarCalc.data) {
-			if (isGroupHidden(record.groupIndex)) {
+			if (HiddenGroups.isHidden(hiddenGroups, trailInfo.style, record.groupIndex)) {
 				continue;
 			}
 			final coord = ConvertCoords.convertFromCore(voteBarCalc.coordSystem, coordSystem, record.coord);
@@ -209,9 +209,5 @@ class VoteBar<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 			Math.round(base.b + (overlay.b - base.b) * fraction),
 			FULL_ALPHA
 		).toInt();
-	}
-
-	function isGroupHidden(groupIndex:Int):Bool {
-		return HiddenGroups.isHidden(hiddenGroups, trailInfo.style, groupIndex);
 	}
 }

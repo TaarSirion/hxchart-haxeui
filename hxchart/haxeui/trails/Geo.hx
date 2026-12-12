@@ -185,7 +185,7 @@ class Geo<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 	 */
 	function walkPath(fit:Fit, sink:PathSink):Void {
 		for (i => group in geoCalc.dataByGroup) {
-			if (group.length == 0 || isGroupHidden(i)) {
+			if (group.length == 0 || HiddenGroups.isHidden(hiddenGroups, trailInfo.style, i)) {
 				continue;
 			}
 			var started = false;
@@ -348,23 +348,6 @@ class Geo<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 			midX: (minX + maxX) / 2,
 			midY: (minY + maxY) / 2
 		};
-	}
-
-	/** True when the group at `groupIndex` is toggled off through the legend. */
-	function isGroupHidden(groupIndex:Int):Bool {
-		if (hiddenGroups == null || !hiddenGroups.keys().hasNext()) {
-			return false;
-		}
-		final style = trailInfo.style;
-		if (style == null || style.groups == null) {
-			return false;
-		}
-		for (name => index in style.groups) {
-			if (index == groupIndex && hiddenGroups.exists(name)) {
-				return true;
-			}
-		}
-		return false;
 	}
 
 	/** Stroke/fill color: the trail's first palette entry. */

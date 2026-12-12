@@ -136,12 +136,8 @@ class Scatter<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 	 * the interpolated position on the closest segment (5px threshold).
 	 */
 	public function pick(local:hxchart.core.utils.Point, core:hxchart.core.utils.Point, corePerPixel:Float):Null<PickResult<Tx, Ty>> {
-		if (chartInfo.type == line) {
-			final pick = pickLine(local);
-			return pick != null && isGroupHidden(pick.groupIndex) ? null : pick;
-		}
-		final pick = scatterCalc.pick(core, corePerPixel);
-		return pick != null && isGroupHidden(pick.groupIndex) ? null : pick;
+		final pick = chartInfo.type == line ? pickLine(local) : scatterCalc.pick(core, corePerPixel);
+		return pick != null && HiddenGroups.isHidden(hiddenGroups, trailInfo.style, pick.groupIndex) ? null : pick;
 	}
 
 	/**
@@ -159,7 +155,7 @@ class Scatter<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 			height: parent.height
 		};
 		for (i => group in scatterCalc.dataByGroup) {
-			if (isGroupHidden(i)) {
+			if (HiddenGroups.isHidden(hiddenGroups, trailInfo.style, i)) {
 				continue;
 			}
 			for (j in 1...group.length) {
@@ -315,7 +311,7 @@ class Scatter<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 			final rectYMin = yInfo.start.y + yInfo.tickMargin;
 			final rectYMax = rectYMin + yInfo.tickSpanLength();
 			for (j => group in scatterCalc.dataByGroup) {
-				if (isGroupHidden(j)) {
+				if (HiddenGroups.isHidden(hiddenGroups, trailInfo.style, j)) {
 					continue;
 				}
 				if (style.positionOption == filled) {
@@ -407,7 +403,7 @@ class Scatter<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 			}
 		} else {
 			for (i => group in scatterCalc.dataByGroup) {
-				if (isGroupHidden(i)) {
+				if (HiddenGroups.isHidden(hiddenGroups, trailInfo.style, i)) {
 					continue;
 				}
 				for (dataPoint in group) {
@@ -440,21 +436,5 @@ class Scatter<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 			}
 		}
 		return yInfo.start.y + yInfo.tickMargin + fraction * tickSpan;
-	}
-
-	function isGroupHidden(groupIndex:Int):Bool {
-		if (hiddenGroups == null || hiddenGroups.keys().hasNext() == false) {
-			return false;
-		}
-		final style = trailInfo.style;
-		if (style == null || style.groups == null) {
-			return false;
-		}
-		for (name => index in style.groups) {
-			if (index == groupIndex && hiddenGroups.exists(name)) {
-				return true;
-			}
-		}
-		return false;
 	}
 }

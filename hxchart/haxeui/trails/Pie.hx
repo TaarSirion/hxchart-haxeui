@@ -110,7 +110,7 @@ class Pie<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 			angle += 360;
 		}
 		for (i => group in pieCalc.dataByGroup) {
-			if (isGroupHidden(i)) {
+			if (HiddenGroups.isHidden(hiddenGroups, trailInfo.style, i)) {
 				continue;
 			}
 			for (j => dataPoint in group) {
@@ -189,7 +189,7 @@ class Pie<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 
 		dataCanvas.componentGraphics.clear();
 		for (i => group in pieCalc.dataByGroup) {
-			if (isGroupHidden(i)) {
+			if (HiddenGroups.isHidden(hiddenGroups, trailInfo.style, i)) {
 				continue;
 			}
 			for (j => dataPoint in group) {
@@ -277,21 +277,5 @@ class Pie<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 
 		// Inner arc start -> outer arc start.
 		g.lineTo(start.x, start.y);
-	}
-
-	function isGroupHidden(groupIndex:Int):Bool {
-		if (hiddenGroups == null || hiddenGroups.keys().hasNext() == false) {
-			return false;
-		}
-		final style = trailInfo.style;
-		if (style == null || style.groups == null) {
-			return false;
-		}
-		for (name => index in style.groups) {
-			if (index == groupIndex && hiddenGroups.exists(name)) {
-				return true;
-			}
-		}
-		return false;
 	}
 }
