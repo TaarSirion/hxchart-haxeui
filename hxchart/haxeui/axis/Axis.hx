@@ -570,7 +570,7 @@ private class AxisBuilder extends CompositeBuilder {
 				_label.top = labelPoint.y - labelHeight / 2;
 			case W:
 				var labelPoint = Trigonometry.positionEndpoint(middlePoint, 180, tickLength / 2 + labelDistance);
-				_label.left = labelPoint.x - labelWidth / 2;
+				_label.left = labelPoint.x - labelWidth;
 				_label.top = labelPoint.y - labelHeight / 2;
 			case NE:
 				var labelPoint = Trigonometry.positionEndpoint(middlePoint, 90, tickLength / 2 + labelDistance);

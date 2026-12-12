@@ -4,6 +4,7 @@ import hxchart.haxeui.trails.Pie;
 import hxchart.haxeui.trails.Geo;
 import hxchart.haxeui.trails.TrailRenderer;
 import hxchart.haxeui.trails.Bar;
+import hxchart.haxeui.trails.VoteBar;
 import hxchart.core.coordinates.CoordinateSystem;
 import haxe.ui.core.Component;
 import haxe.ui.components.Label;
@@ -701,16 +702,21 @@ class Builder extends CompositeBuilder {
 		// `ensureTrail`) and refresh incrementally instead.
 		final rebuildPairs:Array<String> = [];
 		for (i => pending in _chart.trailInvalidations) {
-			if (pending != null && pending.data) {
-				switch (_chart.trailInfos[i].type) {
-					case pie | geo:
-						continue;
-					case _:
-						final pairKey = pairKeyFor(_chart.trailInfos[i]);
-						if (!rebuildPairs.contains(pairKey)) {
-							rebuildPairs.push(pairKey);
-						}
-				}
+			if (pending == null) {
+				continue;
+			}
+			final info = _chart.trailInfos[i];
+			if (!pending.data && !(info.type == voteBar && pending.style)) {
+				continue;
+			}
+			switch (info.type) {
+				case pie | geo:
+					continue;
+				case scatter | line | bar | voteBar:
+					final pairKey = pairKeyFor(info);
+					if (!rebuildPairs.contains(pairKey)) {
+						rebuildPairs.push(pairKey);
+					}
 			}
 		}
 		for (pairKey in rebuildPairs) {
@@ -792,6 +798,8 @@ class Builder extends CompositeBuilder {
 				new Scatter(info, _chart.axes.get(pairKey), _chart.chartBody, info.id, pairKey, _chart.coreCoordinateSystem, i);
 			case bar:
 				new Bar(info, _chart.axes.get(pairKey), _chart.chartBody, info.id, pairKey, _chart.coreCoordinateSystem);
+			case voteBar:
+				new VoteBar(info, _chart.axes.get(pairKey), _chart.chartBody, info.id, pairKey, _chart.coreCoordinateSystem);
 			case pie:
 				new Pie(info, _chart.chartBody, info.id, _chart.coreCoordinateSystem);
 			case geo:
