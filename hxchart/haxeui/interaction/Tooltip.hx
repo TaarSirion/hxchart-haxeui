@@ -7,7 +7,7 @@ import haxe.ui.core.Component;
 import haxe.ui.styles.StyleSheet;
 import haxe.ui.styles.elements.Directive;
 import haxe.ui.styles.elements.RuleElement;
-import hxchart.haxeui.colors.ChartTheme;
+import hxchart.core.styling.ChartTheme;
 
 /**
  * Shared hover tooltip of a chart (extracted from the old per-trail hover box).

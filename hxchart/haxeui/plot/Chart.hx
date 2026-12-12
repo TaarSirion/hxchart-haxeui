@@ -17,7 +17,7 @@ import hxchart.core.chart.Invalidation;
 import hxchart.core.chart.InvalidationFlag;
 import haxe.ui.layouts.DefaultLayout;
 import hxchart.haxeui.colors.ColorPalettes;
-import hxchart.haxeui.colors.ChartTheme;
+import hxchart.core.styling.ChartTheme;
 import hxchart.haxeui.axis.Axis;
 import hxchart.haxeui.trails.Scatter;
 import haxe.ui.core.CompositeBuilder;

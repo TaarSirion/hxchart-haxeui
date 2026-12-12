@@ -1,5 +1,11 @@
 # hxchart-haxeui
 
+## 0.2.0
+
+### Major changes
+
+- Move `ChartTheme` into `hxchart-core` as `hxchart.core.styling.ChartTheme` and delete the backend-local copy in the haxeui `colors` package. Breaking import change: every consumer of the old import path must point at the core one, which now themes both backends from a single place.
+
 ## 0.1.0
 
 ### Minor changes

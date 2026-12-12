@@ -1,7 +1,7 @@
 package hxchart.haxeui.axis;
 
 import hxchart.haxeui.utils.ConvertCoords;
-import hxchart.haxeui.colors.ChartTheme;
+import hxchart.core.styling.ChartTheme;
 import hxchart.core.utils.Trigonometry;
 import haxe.ds.Vector;
 import hxchart.core.utils.ArrayTools;

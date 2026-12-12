@@ -10,7 +10,7 @@ import hxchart.core.styling.TrailStyle;
 import hxchart.core.trails.TrailInfo;
 import hxchart.core.trails.VoteBar in VoteBarCalc;
 import hxchart.haxeui.axis.Axis;
-import hxchart.haxeui.colors.ChartTheme;
+import hxchart.core.styling.ChartTheme;
 import hxchart.haxeui.utils.ConvertCoords;
 import haxe.ui.components.Canvas;
 import haxe.ui.containers.Absolute;
