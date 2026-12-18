@@ -51,7 +51,7 @@ import hxchart.core.spec.InteractionSpec;
  * the only input: `update(spec)` diffs the new spec against the current one
  * (coarse, reference-based — see `SpecDiff`) and marks exactly the invalidation
  * layers that changed, so the next update pass re-runs only the affected
- * stages. Layout changes fall back to a full rebuild.
+ * stages. Layout or interaction changes fall back to a full rebuild.
  *
  * Beware that trails in the same plot share the same underlying coordinates
  * (i.e. axes, or something similar) and styling. This may have unintended
@@ -76,7 +76,7 @@ class Chart<Tx, Ty> extends Component {
 
 	/** Chart-level invalidation flags, consumed by the update pass. */
 	public var invalidation:Invalidation = new Invalidation();
-	/** Typed event dispatch for interaction events (hover/click/...). */
+	/** Typed chart events (hover, leave, click, zoom, legend toggle); one bus per chart. */
 	public var eventBus:EventBus<Tx, Ty> = new EventBus<Tx, Ty>();
 	/** Interaction behaviors requested through the spec. */
 	public var interactions:Array<InteractionSpec> = [];
@@ -112,7 +112,8 @@ class Chart<Tx, Ty> extends Component {
 	 * The new spec is diffed against the current one (`SpecDiff`): unchanged
 	 * trails are skipped entirely, style changes re-run data + render, data
 	 * changes rebuild the affected axis pair and its renderers (axis ticks are
-	 * derived from data ranges). Layout changes fall back to a full rebuild.
+	 * derived from data ranges). Layout or interaction changes fall back to a full
+	 * rebuild.
 	 */
 	public function update(spec:ChartSpec<Tx, Ty>):Void {
 		if (!sameLayout(this.spec != null ? this.spec.layout : null, spec.layout)

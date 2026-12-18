@@ -9,6 +9,7 @@ import hxchart.core.styling.StyleValue;
 import hxchart.core.styling.TrailStyle;
 import hxchart.core.trails.TrailInfo;
 import hxchart.core.trails.VoteBar in VoteBarCalc;
+import hxchart.core.utils.Point as CorePoint;
 import hxchart.haxeui.axis.Axis;
 import hxchart.core.styling.ChartTheme;
 import hxchart.haxeui.utils.ConvertCoords;
@@ -142,10 +143,12 @@ class VoteBar<Tx, Ty> implements TrailRenderer<Tx, Ty> {
 				continue;
 			}
 			final coord = ConvertCoords.convertFromCore(voteBarCalc.coordSystem, coordSystem, record.coord);
+			final trackStart = ConvertCoords.convertFromCore(voteBarCalc.coordSystem, coordSystem,
+				new CorePoint(record.trackStart, record.coord.y));
 			final width = ConvertCoords.convertSize(voteBarCalc.coordSystem.start.x, voteBarCalc.coordSystem.end.x, coordSystem.width, record.width);
 			final trackWidth = ConvertCoords.convertSize(voteBarCalc.coordSystem.start.x, voteBarCalc.coordSystem.end.x, coordSystem.width, record.trackWidth);
 			final height = ConvertCoords.convertSize(voteBarCalc.coordSystem.start.y, voteBarCalc.coordSystem.end.y, coordSystem.height, record.height);
-			final track:BarRect = {x: coord.x - width, y: coord.y - height, width: trackWidth, height: height};
+			final track:BarRect = {x: trackStart.x, y: trackStart.y - height, width: trackWidth, height: height};
 			fillRoundedRectangle(graphics, track, ChartTheme.trackColor);
 			if (width <= 0) {
 				continue;

@@ -7,9 +7,9 @@
         "chart",
         "haxeui"
     ],
-    "description": "A library based on haxeui for creating Charts.",
-    "version": "0.0.2",
-    "releasenote": "Initial release",
+    "description": "HaxeUI backend of hxchart: declarative chart components for HaxeUI applications.",
+    "version": "0.1.0",
+    "releasenote": "Initial release of the HaxeUI backend: HaxeUI chart components with the voteBar trail type, shared core theming and legend group toggling.",
     "contributors": [
         "TaarSirion"
     ],
